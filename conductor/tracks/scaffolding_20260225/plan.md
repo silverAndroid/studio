@@ -1,6 +1,6 @@
 # Implementation Plan: Set up initial project scaffolding
 
-## Phase 1: Environment Scaffolding
+## Phase 1: Environment Scaffolding [checkpoint: 68810f0]
 - [x] Task: Initialize SvelteKit Project
     - [x] Run `pnpm dlx sv create` with TypeScript and addons
     - [x] Configure standard linting and formatting
@@ -13,7 +13,7 @@
 - [x] Task: Conductor - User Manual Verification 'Environment Scaffolding' (Protocol in workflow.md)
 
 ## Phase 2: Testing and Core Infrastructure
-- [ ] Task: Configure Vitest and Coverage
+- [~] Task: Configure Vitest and Coverage
     - [ ] Write a sample failing test (Red)
     - [ ] Implement code to pass (Green)
     - [ ] Verify 85% coverage (Refactor)
