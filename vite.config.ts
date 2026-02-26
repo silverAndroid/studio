@@ -1,7 +1,8 @@
+import { defineWorkersProject, readD1Migrations } from '@cloudflare/vitest-pool-workers/config';
 import { defineConfig } from 'vitest/config';
-import { playwright } from '@vitest/browser-playwright';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { SvelteKitPWA } from '@vite-pwa/sveltekit';
+import path from 'node:path';
 
 export default defineConfig({
 	plugins: [
@@ -53,23 +54,39 @@ export default defineConfig({
 				test: {
 					name: 'client',
 					browser: {
+						provider: 'playwright', // or 'webdriverio'
 						enabled: true,
-						provider: playwright(),
-						instances: [{ browser: 'chromium', headless: true }]
+						instances: [{ browser: 'chromium', headless: true }, { browser: 'firefox' }]
 					},
 					include: ['src/**/*.spec.{js,ts}'],
 					exclude: ['src/lib/server/**']
 				}
 			},
 
-			{
-				extends: './vite.config.ts',
-				test: {
-					name: 'server',
-					environment: 'node',
-					include: ['src/**/*.test.{js,ts}']
+			defineWorkersProject(async () => {
+				const migrationsPath = path.join(__dirname, "drizzle");
+				const migrations = await readD1Migrations(migrationsPath);
+
+				return {
+					test: {
+						setupFiles: ["./src/test/apply-d1-migrations.ts"],
+						name: 'server',
+						include: ['src/**/*.test.{js,ts}'],
+
+						poolOptions: {
+							workers: {
+								singleWorker: true,
+								wrangler: { configPath: "./wrangler.toml" },
+								miniflare: {
+									// Add a test-only binding for migrations, so we can apply them in a
+									// setup file
+									bindings: { TEST_MIGRATIONS: migrations },
+								},
+							},
+						},
+					},
 				}
-			}
+			})
 		]
 	}
 });

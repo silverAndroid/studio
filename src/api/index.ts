@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
-import { createDb } from '../lib/server/db';
+import { db } from '../lib/server/db';
+import { ingredients, recipes, inventory } from '../lib/server/db/schema';
+import { eq } from 'drizzle-orm';
 
 type Bindings = {
     DB: D1Database;
@@ -44,6 +46,21 @@ app.get('/health', async (c) => {
             timestamp: new Date().toISOString()
         }, 500);
     }
+});
+
+// Ingredients CRUD
+app.get('/ingredients', async (c) => {
+    const result = await db.select().from(ingredients).execute();
+    return c.json(result);
+});
+
+app.post('/ingredients', async (c) => {
+    const body = await c.req.json();
+    await db.insert(ingredients).values({
+        name: body.name,
+        unit: body.unit
+    }).run();
+    return c.json({ success: true }, 201);
 });
 
 export default app;
