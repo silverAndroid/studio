@@ -21,3 +21,4 @@
     - [x] Configure `vite-plugin-pwa` for basic caching
     - [x] Add manifest and initial icons
 - [x] Task: Conductor - User Manual Verification 'Testing and Core Infrastructure' (Protocol in workflow.md)
+[checkpoint: e3ad0d3]
