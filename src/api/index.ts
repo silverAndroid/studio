@@ -3,14 +3,24 @@ import { createDb } from '../lib/server/db';
 
 type Bindings = {
     DB: D1Database;
+    COPS_PASSKEY: string;
 };
 
 const app = new Hono<{ Bindings: Bindings }>().basePath('/api');
 
+// Auth Middleware
+app.use('*', async (c, next) => {
+    const passkey = c.req.header('X-COPS-Passkey');
+    const expected = c.env.COPS_PASSKEY;
+
+    if (!passkey || passkey !== expected) {
+        return c.json({ error: 'Unauthorized' }, 401);
+    }
+    await next();
+});
+
 app.get('/health', async (c) => {
     try {
-        // Simple query to verify D1 is working
-        // Note: In local development with wrangler, c.env.DB should be available
         if (c.env?.DB) {
             await c.env.DB.prepare('SELECT 1').run();
             return c.json({

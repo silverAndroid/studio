@@ -9,7 +9,14 @@ describe('API Health Check', () => {
             })
         } as unknown as D1Database;
 
-        const res = await app.request('/api/health', {}, { DB: mockD1 });
+        const res = await app.request('/api/health', {
+            headers: {
+                'X-COPS-Passkey': 'correct-passkey'
+            }
+        }, { 
+            DB: mockD1,
+            COPS_PASSKEY: 'correct-passkey'
+        });
         expect(res.status).toBe(200);
         
         const body = await res.json();
@@ -18,7 +25,13 @@ describe('API Health Check', () => {
     });
 
     it('should return 500 when DB is missing', async () => {
-        const res = await app.request('/api/health', {}, {});
+        const res = await app.request('/api/health', {
+            headers: {
+                'X-COPS-Passkey': 'correct-passkey'
+            }
+        }, {
+            COPS_PASSKEY: 'correct-passkey'
+        });
         expect(res.status).toBe(500);
         
         const body = await res.json();
@@ -33,7 +46,14 @@ describe('API Health Check', () => {
             })
         } as unknown as D1Database;
 
-        const res = await app.request('/api/health', {}, { DB: mockD1 });
+        const res = await app.request('/api/health', {
+            headers: {
+                'X-COPS-Passkey': 'correct-passkey'
+            }
+        }, { 
+            DB: mockD1,
+            COPS_PASSKEY: 'correct-passkey'
+        });
         expect(res.status).toBe(500);
         
         const body = await res.json();

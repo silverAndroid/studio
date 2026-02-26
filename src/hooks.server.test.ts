@@ -3,7 +3,11 @@ import { handle } from './hooks.server';
 
 describe('Server Hooks', () => {
     it('should route /api requests to the Hono app', async () => {
-        const mockRequest = new Request('http://localhost/api/health');
+        const mockRequest = new Request('http://localhost/api/health', {
+            headers: {
+                'X-COPS-Passkey': 'correct-passkey'
+            }
+        });
         const mockEvent = {
             url: new URL('http://localhost/api/health'),
             request: mockRequest,
@@ -13,7 +17,8 @@ describe('Server Hooks', () => {
                         prepare: () => ({
                             run: async () => ({})
                         })
-                    }
+                    },
+                    COPS_PASSKEY: 'correct-passkey'
                 }
             }
         } as any;
