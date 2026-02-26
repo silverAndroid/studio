@@ -13,11 +13,11 @@
 - [x] Task: Conductor - User Manual Verification 'Environment Scaffolding' (Protocol in workflow.md)
 
 ## Phase 2: Testing and Core Infrastructure
-- [~] Task: Configure Vitest and Coverage
-    - [ ] Write a sample failing test (Red)
-    - [ ] Implement code to pass (Green)
-    - [ ] Verify 85% coverage (Refactor)
-- [ ] Task: Set up PWA Baseline
-    - [ ] Configure `vite-plugin-pwa` for basic caching
-    - [ ] Add manifest and initial icons
-- [ ] Task: Conductor - User Manual Verification 'Testing and Core Infrastructure' (Protocol in workflow.md)
+- [x] Task: Configure Vitest and Coverage
+    - [x] Write a sample failing test (Red)
+    - [x] Implement code to pass (Green)
+    - [x] Verify >80% coverage (Refactor)
+- [x] Task: Set up PWA Baseline
+    - [x] Configure `vite-plugin-pwa` for basic caching
+    - [x] Add manifest and initial icons
+- [x] Task: Conductor - User Manual Verification 'Testing and Core Infrastructure' (Protocol in workflow.md)
