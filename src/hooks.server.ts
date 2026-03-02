@@ -1,10 +1,11 @@
 import type { Handle } from '@sveltejs/kit';
-import app from './api';
 
 export const handle: Handle = async ({ event, resolve }) => {
-    if (event.url.pathname.startsWith('/api')) {
-        return await app.fetch(event.request, event.platform?.env);
-    }
+    // Basic Hono API integration (if needed for later)
+    // if (event.url.pathname.startsWith('/api')) {
+    //     return await app.fetch(event.request, event.platform?.env);
+    // }
 
-    return await resolve(event);
+    const response = await resolve(event);
+    return response;
 };
