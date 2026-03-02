@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-background-dark text-text-phosphor antialiased min-h-screen font-body selection:bg-neon-pink selection:text-white;
+  }
+}
+
+@layer utilities {
+  .scanlines {
+    background: linear-gradient(
+        to bottom,
+        rgba(255,255,255,0),
+        rgba(255,255,255,0) 50%,
+        rgba(0,0,0,0.2) 50%,
+        rgba(0,0,0,0.2)
+    );
+    background-size: 100% 4px;
+    pointer-events: none;
+  }
+
+  .scanline-overlay {
+    background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0) 50%, rgba(0,0,0,0.2) 50%, rgba(0,0,0,0.2));
+    background-size: 100% 4px;
+    pointer-events: none;
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    z-index: 50;
+  }
+
+  /* Hide scrollbar for chrome/safari/opera */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  /* Hide scrollbar for IE, Edge and Firefox */
+  .no-scrollbar {
+    -ms-overflow-style: none;  /* IE and Edge */
+    scrollbar-width: none;  /* Firefox */
+  }
+
+  .glitch-text {
+      text-shadow: 2px 0 #FF2A6D, -2px 0 #05D9E8;
+      position: relative;
+  }
+
+  .text-glow {
+    text-shadow: 0 0 10px rgba(255, 42, 109, 0.5);
+  }
+
+  .clip-corner {
+    clip-path: polygon(0 0, 100% 0, 100% 85%, 92% 100%, 0 100%);
+  }
+
+  .perspective-1000 {
+    perspective: 1000px;
+  }
+
+  /* Custom scrollbar for webkit - general usage */
+  ::-webkit-scrollbar {
+      width: 4px;
+  }
+  ::-webkit-scrollbar-track {
+      background: #0F0F13;
+  }
+  ::-webkit-scrollbar-thumb {
+      background: #1A1A24;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+      background: #FF2A6D;
+  }
+}
