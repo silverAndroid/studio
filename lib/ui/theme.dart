@@ -3,7 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-final nightMarketDarkTheme = ThemeData(
+final cOpsDarkTheme = ThemeData(
   useMaterial3: true,
   brightness: Brightness.dark,
   scaffoldBackgroundColor: const Color(0xFF0F0F13), // Void Black
@@ -25,21 +25,18 @@ final nightMarketDarkTheme = ThemeData(
     ),
   ),
   extensions: [
-    const NightMarketTheme(
-      neonPink: Color(0xFFFF2A6D),
-      neonCyan: Color(0xFF05D9E8),
-    ),
+    const COpsTheme(neonPink: Color(0xFFFF2A6D), neonCyan: Color(0xFF05D9E8)),
   ],
 );
 
 @immutable
-class NightMarketTheme extends ThemeExtension<NightMarketTheme> {
+class COpsTheme extends ThemeExtension<COpsTheme> {
   final Color neonPink;
   final Color neonCyan;
   final double scanlineOpacity;
   final double glowSpread;
 
-  const NightMarketTheme({
+  const COpsTheme({
     required this.neonPink,
     required this.neonCyan,
     this.scanlineOpacity = 0.1,
@@ -47,13 +44,8 @@ class NightMarketTheme extends ThemeExtension<NightMarketTheme> {
   });
 
   @override
-  NightMarketTheme copyWith({
-    Color? pink,
-    Color? cyan,
-    double? scan,
-    double? glow,
-  }) {
-    return NightMarketTheme(
+  COpsTheme copyWith({Color? pink, Color? cyan, double? scan, double? glow}) {
+    return COpsTheme(
       neonPink: pink ?? neonPink,
       neonCyan: cyan ?? neonCyan,
       scanlineOpacity: scan ?? scanlineOpacity,
@@ -62,9 +54,9 @@ class NightMarketTheme extends ThemeExtension<NightMarketTheme> {
   }
 
   @override
-  NightMarketTheme lerp(ThemeExtension<NightMarketTheme>? other, double t) {
-    if (other is! NightMarketTheme) return this;
-    return NightMarketTheme(
+  COpsTheme lerp(ThemeExtension<COpsTheme>? other, double t) {
+    if (other is! COpsTheme) return this;
+    return COpsTheme(
       neonPink: Color.lerp(neonPink, other.neonPink, t)!,
       neonCyan: Color.lerp(neonCyan, other.neonCyan, t)!,
       scanlineOpacity: lerpDouble(scanlineOpacity, other.scanlineOpacity, t)!,

@@ -1,11 +1,11 @@
 import 'package:cops/ui/painter.dart';
 import 'package:flutter/material.dart';
 
-class NightMarketScaffold extends StatelessWidget {
+class COpsScaffold extends StatelessWidget {
   final Widget body;
   final String? title;
 
-  const NightMarketScaffold({super.key, required this.body, this.title});
+  const COpsScaffold({super.key, required this.body, this.title});
 
   @override
   Widget build(BuildContext context) {
