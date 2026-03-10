@@ -1,6 +1,9 @@
 import 'package:cops/auth/button.dart';
 import 'package:cops/ui/theme.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:google_sign_in_web/web_only.dart' as web;
 
 class AuthScreen extends StatelessWidget {
   const AuthScreen({super.key});
@@ -34,12 +37,17 @@ class AuthScreen extends StatelessWidget {
             const SizedBox(height: 80),
 
             // 2. The "No-Scrub" Social Buttons
-            SocialAuthButton(
-              label: "SYNC WITH GOOGLE",
-              icon: Icons.g_mobiledata,
-              onTap: () => _handleGoogleSignIn(),
-              color: cOpsTheme.neonCyan,
-            ),
+            if (GoogleSignIn.instance.supportsAuthenticate())
+              SocialAuthButton(
+                label: "SYNC WITH GOOGLE",
+                icon: Icons.g_mobiledata,
+                onTap: () => _handleGoogleSignIn(),
+                color: cOpsTheme.neonCyan,
+              )
+            else ...<Widget>[
+              if (kIsWeb) web.renderButton(),
+              // ···
+            ],
             const SizedBox(height: 20),
             SocialAuthButton(
               label: "SYNC WITH APPLE",
@@ -53,9 +61,15 @@ class AuthScreen extends StatelessWidget {
     );
   }
 
-  void _handleGoogleSignIn() {
+  Future<void> _handleGoogleSignIn() async {
     /* Trigger native sheet */
+    try {
+      await GoogleSignIn.instance.authenticate();
+    } catch (e) {
+      // ···
+    }
   }
+
   void _handleAppleSignIn() {
     /* Trigger native sheet */
   }

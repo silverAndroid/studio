@@ -22,7 +22,6 @@ class NavDisplay extends StatelessWidget {
             final index = entry.key;
             final navKey = entry.value;
 
-            print('${navKey.runtimeType}_$index is being built');
             return MaterialPage(
               key: ValueKey('${navKey.runtimeType}_$index'),
               child: entryProvider(context, navKey),
