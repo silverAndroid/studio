@@ -33,9 +33,9 @@ dependencyResolutionManagement {
 
 includeBuild("build-logic")
 
-include(":composeApp")
-
 include(":androidApp")
+
+include(":composeApp")
 
 include(":server")
 

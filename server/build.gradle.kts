@@ -17,9 +17,11 @@ application {
 
 dependencies {
   implementation(projects.shared)
-  implementation(libs.logback)
+
   implementation(libs.ktor.serverCore)
   implementation(libs.ktor.serverNetty)
-  testImplementation(libs.ktor.serverTestHost)
+  implementation(libs.logback)
+
   testImplementation(libs.kotlin.testJunit)
+  testImplementation(libs.ktor.serverTestHost)
 }

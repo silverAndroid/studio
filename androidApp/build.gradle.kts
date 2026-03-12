@@ -27,6 +27,8 @@ android {
 
 dependencies {
   implementation(projects.composeApp)
+
   implementation(libs.androidx.activity.compose)
-    debugImplementation(libs.compose.uiTooling)
+
+  debugImplementation(libs.compose.uiTooling)
 }
