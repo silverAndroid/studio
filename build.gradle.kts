@@ -1,3 +1,9 @@
+import com.diffplug.spotless.FormatterStep
+import dev.rururu.formatters.BuildGradleDependenciesSorter
+import dev.rururu.formatters.LibsVersionsTomlSorter
+import dev.rururu.formatters.SettingsGradleSorter
+import dev.rururu.generators.ModuleGeneratorTask
+
 plugins {
   // this is necessary to avoid the plugins to be loaded multiple times
   // in each subproject's classloader
@@ -5,27 +11,71 @@ plugins {
   alias(libs.plugins.androidLibrary) apply false
   alias(libs.plugins.composeMultiplatform) apply false
   alias(libs.plugins.composeCompiler) apply false
-  alias(libs.plugins.kotlinJvm) apply false
+  alias(libs.plugins.kotlin.jvm) apply false
   alias(libs.plugins.kotlinMultiplatform) apply false
   alias(libs.plugins.ktor) apply false
   alias(libs.plugins.spotless)
+  id("dev.rururu.formatters")
+  id("dev.rururu.generators")
 }
 
 spotless {
   kotlin {
-    target("shared/src/**/*.kt", "composeApp/src/**/*.kt", "androidApp/src/**/*.kt", "server/src/**/*.kt")
+    target(
+      "shared/src/**/*.kt",
+      "composeApp/src/**/*.kt",
+      "androidApp/src/**/*.kt",
+      "server/src/**/*.kt",
+      "build-logic/**/*.kt",
+    )
+    targetExclude("**/build/**/*.kt")
     ktlint().customRuleSets(listOf("io.nlopez.compose.rules:ktlint:0.5.6"))
     ktfmt().googleStyle()
   }
   kotlinGradle {
-    target("*.gradle.kts", "shared/*.gradle.kts", "composeApp/*.gradle.kts", "androidApp/*.gradle.kts", "server/*.gradle.kts")
+    target(
+      "*.gradle.kts",
+      "shared/*.gradle.kts",
+      "composeApp/*.gradle.kts",
+      "androidApp/*.gradle.kts",
+      "server/*.gradle.kts",
+      "build-logic/**/build.gradle.kts",
+    )
     ktlint()
+    addStep(
+      FormatterStep.create("sortDependencies", BuildGradleDependenciesSorter()) { sorter -> sorter }
+    )
     ktfmt().googleStyle()
   }
   format("markdown") {
-    target("*.md", "shared/src/**/*.md", "composeApp/src/**/*.md", "androidApp/src/**/*.md", "server/src/**/*.md")
+    target(
+      "*.md",
+      "shared/src/**/*.md",
+      "composeApp/src/**/*.md",
+      "androidApp/src/**/*.md",
+      "server/src/**/*.md",
+    )
     trimTrailingWhitespace()
     leadingTabsToSpaces(2)
     endWithNewline()
   }
+
+  format("settingsGradle") {
+    target("**/settings.gradle.kts")
+    addStep(FormatterStep.create("sortModules", SettingsGradleSorter()) { sorter -> sorter })
+  }
+
+  format("libsVersionsToml") {
+    target("gradle/libs.versions.toml")
+    addStep(FormatterStep.create("sortToml", LibsVersionsTomlSorter()) { sorter -> sorter })
+  }
+}
+
+tasks.register<ModuleGeneratorTask>("generateModule") {
+  moduleType.set(providers.gradleProperty("moduleType"))
+  moduleName.set(providers.gradleProperty("moduleName"))
+  submodules.set(providers.gradleProperty("submodules").orElse(""))
+  dryRun.set(providers.gradleProperty("dryRun").map { it.toBoolean() }.orElse(false))
+  iconUrl.set(providers.gradleProperty("iconUrl"))
+  autoMirror.set(providers.gradleProperty("autoMirror").map { it.toBoolean() }.orElse(false))
 }

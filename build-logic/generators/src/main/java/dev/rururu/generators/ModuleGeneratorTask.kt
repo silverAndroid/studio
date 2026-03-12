@@ -1,0 +1,444 @@
+package dev.rururu.generators
+
+import java.io.File
+import javax.inject.Inject
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ProjectLayout
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.TaskAction
+
+abstract class ModuleGeneratorTask @Inject constructor(private val layout: ProjectLayout) :
+  DefaultTask() {
+  @get:Input abstract val moduleType: Property<String>
+
+  @get:Input abstract val moduleName: Property<String>
+
+  @get:Input abstract val submodules: Property<String>
+
+  @get:Input abstract val dryRun: Property<Boolean>
+
+  @get:Input @get:Optional abstract val iconUrl: Property<String>
+
+  @get:Input @get:Optional abstract val autoMirror: Property<Boolean>
+
+  private val isMultiplatformProject = File(layout.projectDirectory.asFile, "composeApp").exists()
+
+  @TaskAction
+  fun generate() {
+    val moduleType = ModuleType.valueOf(this@ModuleGeneratorTask.moduleType.get().uppercase())
+    val name = normalizeName(moduleName.get())
+    val submodulesStr = submodules.getOrElse("")
+    val isDryRun = dryRun.getOrElse(false)
+
+    val submodulesList =
+      if (submodulesStr.isBlank()) {
+        when (moduleType) {
+          ModuleType.FEATURE,
+          ModuleType.APP -> SubmoduleType.entries
+
+          ModuleType.COMMON -> listOf(SubmoduleType.API, SubmoduleType.IMPL)
+
+          else -> emptyList()
+        }
+      } else {
+        submodulesStr
+          .split(",")
+          .filter { it.isNotBlank() }
+          .map { SubmoduleType.valueOf(it.trim().uppercase()) }
+      }
+
+    val moduleRelativePath =
+      when (moduleType) {
+        ModuleType.FEATURE -> "feature/$name"
+
+        ModuleType.COMMON -> "common/$name"
+
+        ModuleType.APP,
+        ModuleType.STANDALONE -> name
+
+        ModuleType.ICON -> "icons/${toHyphenCase(name)}"
+      }
+
+    val targetRootDir =
+      if (isDryRun) {
+        File("/tmp/module_generator").also { it.mkdirs() }
+      } else {
+        layout.projectDirectory.asFile
+      }
+
+    val moduleDir = File(targetRootDir, moduleRelativePath)
+
+    println("Generating module at: ${moduleDir.absolutePath}")
+    if (isDryRun) println("!! DRY RUN MODE !!")
+
+    if (submodulesList.isEmpty()) {
+      generateSubmodule(moduleDir, moduleType, submodule = null, emptyList(), moduleRelativePath)
+    } else {
+      submodulesList.forEach { submodule ->
+        generateSubmodule(
+          File(moduleDir, submodule.toString()),
+          moduleType,
+          submodule,
+          submodulesList,
+          moduleRelativePath,
+        )
+      }
+    }
+
+    if (moduleType == ModuleType.ICON) {
+      val fixedPackageName = "dev.rururu.android.apps.icons"
+      val packagePath = fixedPackageName.replace(".", "/")
+      val kotlinDir = File(moduleDir, "src/main/kotlin/$packagePath")
+      kotlinDir.mkdirs()
+
+      val iconCode =
+        downloadIconCode(
+          iconUrl.getOrElse(
+            "https://composables.com/download/icons/material-symbols/${toSnakeCase(name)}?ext=kt"
+          )
+        )
+      val transformedCode =
+        transformIconCode(
+          code = iconCode,
+          packageName = fixedPackageName,
+          moduleName = name,
+          autoMirror = autoMirror.getOrElse(false),
+        )
+
+      val iconFile = File(kotlinDir, "${toPascalCase(name)}Icon.kt")
+      iconFile.writeText(transformedCode)
+    }
+
+    if (!isDryRun) {
+      updateSettingsGradle(moduleRelativePath, submodulesList)
+      updateAppBuildGradle(moduleRelativePath, submodulesList)
+    }
+  }
+
+  fun toHyphenCase(name: String): String {
+    val normalized = normalizeName(name)
+    val result = StringBuilder()
+    for (i in normalized.indices) {
+      val char = normalized[i]
+      if (char.isUpperCase()) {
+        if (i > 0 && normalized[i - 1] != '-') {
+          result.append('-')
+        }
+        result.append(char.lowercaseChar())
+      } else {
+        result.append(char)
+      }
+    }
+    return result.toString()
+  }
+
+  fun normalizeName(name: String): String = name.replace("_", "-")
+
+  fun toPascalCase(name: String): String {
+    val normalized = normalizeName(name)
+    return normalized
+      .split("-")
+      .filter { it.isNotEmpty() }
+      .joinToString("") { word -> word.replaceFirstChar { it.uppercase() } }
+  }
+
+  fun toSnakeCase(name: String): String = toHyphenCase(name).replace("-", "_")
+
+  fun toTypesafeAccessor(path: String): String =
+    "projects." +
+      path
+        .replace("/", ".")
+        .replace(":", ".")
+        .split(".")
+        .filter { it.isNotEmpty() }
+        .joinToString(".") { part ->
+          val result = StringBuilder()
+          var capitalizeNext = false
+          for (char in part) {
+            if (char == '-' || char == '_') {
+              capitalizeNext = true
+            } else {
+              if (capitalizeNext) {
+                result.append(char.uppercaseChar())
+                capitalizeNext = false
+              } else {
+                result.append(char)
+              }
+            }
+          }
+          result.toString()
+        }
+
+  fun generateNamespace(
+    moduleRelativePath: String,
+    moduleType: ModuleType,
+    submodule: SubmoduleType?,
+  ): String {
+    val isCommonModule = moduleType == ModuleType.COMMON
+    val isStandaloneModule = moduleType == ModuleType.STANDALONE
+    val isIconModule = moduleType == ModuleType.ICON
+    val pathWithoutCommon =
+      if (isCommonModule) moduleRelativePath.removePrefix("common/") else moduleRelativePath
+
+    if (isIconModule) {
+      return "dev.rururu.android.apps.icons.${toHyphenCase(moduleName.get()).replace("-", "")}"
+    }
+
+    val moduleNamespace = pathWithoutCommon.replace("/", ".").replace("-", "_")
+    val namespacePrefix =
+      if (isCommonModule || isStandaloneModule) {
+        "dev.rururu.android.apps"
+      } else {
+        "dev.rururu.android.apps.tailwind"
+      }
+
+    return if (submodule == null) {
+      "$namespacePrefix.$moduleNamespace"
+    } else {
+      "$namespacePrefix.$moduleNamespace.$submodule"
+    }
+  }
+
+  private fun downloadIconCode(url: String): String = java.net.URL(url).readText()
+
+  fun transformIconCode(
+    code: String,
+    packageName: String,
+    moduleName: String,
+    autoMirror: Boolean = false,
+  ): String {
+    val iconName = toPascalCase(moduleName) + "Icon"
+
+    // Extract imports
+    val importRegex = Regex("import [\\w.]+")
+    val imports = importRegex.findAll(code).map { it.value }.distinct().sorted().joinToString("\n")
+
+    // Extract the ImageVector.Builder block
+    val builderStart = "ImageVector.Builder("
+    val startIndex = code.indexOf(builderStart)
+    if (startIndex == -1) return code // Fallback
+
+    // Find the matching closing brace for the apply block
+    var braceCount = 0
+    var endIndex = -1
+    for (i in startIndex until code.length) {
+      if (code[i] == '(' || code[i] == '{') braceCount++
+      if (code[i] == ')' || code[i] == '}') braceCount--
+      if (braceCount == 0 && i > startIndex) {
+        // Look ahead for .build()
+        val remaining = code.substring(i + 1)
+        if (remaining.startsWith(".build()")) {
+          endIndex = i + 1 + ".build()".length
+          break
+        }
+      }
+    }
+
+    if (endIndex == -1) return code // Fallback
+
+    var builderBlock = code.substring(startIndex, endIndex)
+
+    if (autoMirror) {
+      builderBlock =
+        builderBlock.replaceFirst(
+          "ImageVector.Builder(",
+          "ImageVector.Builder(\n            autoMirror = true,",
+        )
+    }
+
+    return """
+            |package $packageName
+            |
+            |$imports
+            |
+            |public val $iconName: ImageVector by lazy {
+            |    $builderBlock
+            |}
+                """
+      .trimMargin()
+      .trimIndent()
+  }
+
+  fun generateBuildGradle(
+    moduleRelativePath: String,
+    moduleType: ModuleType,
+    submodule: SubmoduleType?,
+    allSubmodules: List<SubmoduleType>,
+  ): String {
+    val namespace = generateNamespace(moduleRelativePath, moduleType, submodule)
+    val moduleName = toTypesafeAccessor(moduleRelativePath)
+    val hasApiSubmodule = allSubmodules.contains(SubmoduleType.API)
+    val hasImplSubmodule = allSubmodules.contains(SubmoduleType.IMPL)
+    val hasUiSubmodule = allSubmodules.contains(SubmoduleType.UI)
+
+    val dependencies =
+      buildList {
+          if (
+            (submodule == SubmoduleType.IMPL || submodule == SubmoduleType.UI) && hasApiSubmodule
+          ) {
+            add("implementation($moduleName.api)")
+          }
+          if (submodule == SubmoduleType.IMPL && hasUiSubmodule) {
+            add("implementation($moduleName.ui)")
+          }
+          if (submodule == SubmoduleType.UI || moduleType == ModuleType.ICON) {
+            add("implementation(platform(libs.compose.bom))")
+            add("implementation(libs.compose.ui)")
+            add("testImplementation(libs.robolectric)")
+          }
+          if (submodule == SubmoduleType.UI) {
+            add("implementation(libs.compose.foundation)")
+            add("implementation(libs.compose.runtime)")
+            add("implementation(libs.compose.material3)")
+            if (isMultiplatformProject) {
+              add("implementation(libs.compose.uiToolingPreview)")
+              add("debugImplementation(libs.compose.uiTooling)")
+            } else {
+              add("implementation(libs.compose.ui.tooling.preview)")
+              add("debugImplementation(libs.compose.ui.tooling)")
+            }
+          }
+        }
+        .joinToString("\n    ", prefix = "    ") { it }
+
+    val plugins =
+      if (submodule == SubmoduleType.UI) "\n    alias(libs.plugins.kotlin.compose)" else ""
+
+    return """
+        |plugins {
+        |    alias(libs.plugins.android.library)$plugins
+        |}
+        |
+        |android {
+        |    namespace = "$namespace"
+        |    compileSdk { version = release(36) }
+        |
+        |    defaultConfig {
+        |        minSdk = 28
+        |        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        |        consumerProguardFiles("consumer-rules.pro")
+        |    }
+        |
+        |    buildTypes {
+        |        release {
+        |            isMinifyEnabled = false
+        |            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        |        }
+        |    }
+        |    compileOptions {
+        |        sourceCompatibility = JavaVersion.VERSION_11
+        |        targetCompatibility = JavaVersion.VERSION_11
+        |    }
+        |}
+        |
+        |dependencies {
+        |$dependencies
+        |    testImplementation(libs.junit)
+        |}
+                """
+      .trimMargin()
+  }
+
+  private fun generateSubmodule(
+    subDir: File,
+    moduleType: ModuleType,
+    submodule: SubmoduleType?,
+    allSubmodules: List<SubmoduleType>,
+    moduleRelativePath: String,
+  ) {
+    val packageName = generateNamespace(moduleRelativePath, moduleType, submodule)
+    val subPackagePath = packageName.replace(".", "/")
+
+    val kotlinDir = File(subDir, "src/main/kotlin/$subPackagePath")
+    kotlinDir.mkdirs()
+
+    val buildFile = File(subDir, "build.gradle.kts")
+    val buildContent = generateBuildGradle(moduleRelativePath, moduleType, submodule, allSubmodules)
+    buildFile.writeText(buildContent)
+
+    val gitignoreFile = File(subDir, ".gitignore")
+    gitignoreFile.writeText("/build")
+
+    println("Created submodule at: ${subDir.absolutePath}")
+  }
+
+  private fun updateSettingsGradle(moduleRelativePath: String, submodules: List<SubmoduleType>) {
+    val settingsFile = File(layout.projectDirectory.asFile, "settings.gradle.kts")
+    if (settingsFile.exists()) {
+      val lines = settingsFile.readLines().toMutableList()
+      val includes =
+        if (submodules.isEmpty()) {
+          listOf("include(\":${moduleRelativePath.replace("/", ":")}\")")
+        } else {
+          submodules.map { sub ->
+            "include(\":${
+                                moduleRelativePath.replace(
+                                    "/",
+                                    ":",
+                                )
+                            }:$sub\")"
+          }
+        }
+      var changed = false
+      includes.forEach { include ->
+        if (lines.none { it.trim() == include }) {
+          lines.add(include)
+          changed = true
+        }
+      }
+      if (changed) {
+        settingsFile.writeText(lines.joinToString("\n") + "\n")
+        println("Updated settings.gradle.kts")
+      }
+    }
+  }
+
+  private fun updateAppBuildGradle(moduleRelativePath: String, submodules: List<SubmoduleType>) {
+    if (!submodules.contains(SubmoduleType.IMPL)) {
+      return
+    }
+
+    val buildFile =
+      if (isMultiplatformProject) {
+        File(layout.projectDirectory.asFile, "composeApp/build.gradle.kts")
+      } else {
+        File(layout.projectDirectory.asFile, "app/build.gradle.kts")
+      }
+    if (!buildFile.exists()) {
+      println("App build.gradle.kts not found, skipping update...")
+      return
+    }
+
+    val lines = buildFile.readLines().toMutableList()
+    val accessor = toTypesafeAccessor("$moduleRelativePath:impl")
+    val dep = "      implementation($accessor)"
+    var dependenciesStartIndex = -1
+    for (i in lines.indices) {
+      val line = lines[i]
+      if (
+        (isMultiplatformProject && line.contains("commonMain.dependencies {")) ||
+          line.contains("dependencies {")
+      ) {
+        dependenciesStartIndex = i
+        continue
+      }
+      if (dependenciesStartIndex > -1 && line.trim() == "}") {
+        if (lines.drop(dependenciesStartIndex).none { it.trim() == dep.trim() }) {
+          lines.add(i, dep)
+          println(
+            "Added :${
+                                moduleRelativePath.replace(
+                                    "/",
+                                    ":",
+                                )
+                            }:impl to ${buildFile.path}"
+          )
+        }
+        break
+      }
+    }
+    buildFile.writeText(lines.joinToString("\n") + "\n")
+  }
+}

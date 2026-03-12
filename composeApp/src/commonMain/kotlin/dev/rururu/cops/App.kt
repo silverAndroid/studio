@@ -23,13 +23,13 @@ import cops.composeapp.generated.resources.compose_multiplatform
 import org.jetbrains.compose.resources.painterResource
 
 @Composable
-@Preview
-fun App() {
+fun App(modifier: Modifier = Modifier) {
   MaterialTheme {
     var showContent by remember { mutableStateOf(false) }
     Column(
       modifier =
-        Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+        modifier
+          .background(MaterialTheme.colorScheme.primaryContainer)
           .safeContentPadding()
           .fillMaxSize(),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -47,4 +47,10 @@ fun App() {
       }
     }
   }
+}
+
+@Preview
+@Composable
+private fun AppPreview() {
+  App()
 }
