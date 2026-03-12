@@ -24,7 +24,7 @@ import org.jetbrains.compose.resources.painterResource
 
 @Composable
 @Preview
-private fun AppPreview() {
+fun App() {
   MaterialTheme {
     var showContent by remember { mutableStateOf(false) }
     Column(

@@ -13,17 +13,17 @@ plugins {
 
 spotless {
   kotlin {
-    target("shared/src/**/*.kt", "composeApp/src/**/*.kt", "server/src/**/*.kt")
+    target("shared/src/**/*.kt", "composeApp/src/**/*.kt", "androidApp/src/**/*.kt", "server/src/**/*.kt")
     ktlint().customRuleSets(listOf("io.nlopez.compose.rules:ktlint:0.5.6"))
     ktfmt().googleStyle()
   }
   kotlinGradle {
-    target("*.gradle.kts", "shared/*.gradle.kts", "composeApp/*.gradle.kts", "server/*.gradle.kts")
+    target("*.gradle.kts", "shared/*.gradle.kts", "composeApp/*.gradle.kts", "androidApp/*.gradle.kts", "server/*.gradle.kts")
     ktlint()
     ktfmt().googleStyle()
   }
   format("markdown") {
-    target("*.md", "shared/src/**/*.md", "composeApp/src/**/*.md", "server/src/**/*.md")
+    target("*.md", "shared/src/**/*.md", "composeApp/src/**/*.md", "androidApp/src/**/*.md", "server/src/**/*.md")
     trimTrailingWhitespace()
     leadingTabsToSpaces(2)
     endWithNewline()
