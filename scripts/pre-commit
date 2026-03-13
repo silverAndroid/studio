@@ -1,0 +1,11 @@
+#!/bin/bash
+
+echo "Running Spotless check..."
+
+if ! ./gradlew spotlessCheck --quiet; then
+    echo ""
+    echo "Spotless check failed. Please run './gradlew spotlessApply' to fix formatting issues."
+    exit 1
+fi
+
+echo "Spotless check passed."

@@ -1,0 +1,11 @@
+#!/bin/bash
+
+echo "Running tests..."
+
+if ! ./gradlew allTests --quiet; then
+    echo ""
+    echo "Tests failed. Please fix failing tests before pushing."
+    exit 1
+fi
+
+echo "Tests passed."

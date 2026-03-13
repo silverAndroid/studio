@@ -79,3 +79,13 @@ tasks.register<ModuleGeneratorTask>("generateModule") {
   iconUrl.set(providers.gradleProperty("iconUrl"))
   autoMirror.set(providers.gradleProperty("autoMirror").map { it.toBoolean() }.orElse(false))
 }
+
+val installGitHooks by
+  tasks.registering(Copy::class) {
+    from(file("$rootDir/scripts")) { include("pre-commit", "pre-push") }
+    into(file("$rootDir/.git/hooks"))
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+  }
+
+// Ensure hooks are installed when syncing gradle
+tasks.register("prepareGitHooks") { dependsOn(installGitHooks) }
