@@ -247,12 +247,125 @@ class BuildGradleDependenciesSorter : FormatterFunc, Serializable {
   }
 
   private fun sortPluginsBlock(content: String): String {
-    val lines = content.lines().map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    val rawLines = content.lines()
 
-    if (lines.isEmpty()) return content
+    // Collect entries preserving comment-plugin associations
+    data class Entry(
+      val comments: MutableList<String> = mutableListOf(),
+      var plugin: String? = null,
+    )
+
+    val entries = mutableListOf<Entry>()
+    var currentEntry = Entry()
+    val trailingComments = mutableListOf<String>()
+
+    for (rawLine in rawLines) {
+      val line = rawLine.trim()
+      if (line.isBlank()) continue
+
+      if (line.startsWith("//")) {
+        // Comment line - add to current entry's comments or trailing comments
+        if (currentEntry.plugin == null) {
+          currentEntry.comments.add(line)
+        } else {
+          // Comment after a plugin starts a new entry
+          entries.add(currentEntry)
+          currentEntry = Entry(comments = mutableListOf(line))
+        }
+      } else {
+        // Plugin line (id(...) or alias(...))
+        if (currentEntry.plugin != null) {
+          // Multiple plugins in a row (shouldn't happen with valid input)
+          entries.add(currentEntry)
+          currentEntry = Entry()
+        }
+        currentEntry.plugin = line
+        entries.add(currentEntry)
+        currentEntry = Entry()
+      }
+    }
+
+    // Handle any remaining comments at the end
+    if (currentEntry.comments.isNotEmpty()) {
+      trailingComments.addAll(currentEntry.comments)
+    }
+
+    if (entries.isEmpty()) return content
+
+    // Deduplicate entries based on plugin, merging comments
+    val pluginToEntry = mutableMapOf<String, Entry>()
+
+    for (entry in entries) {
+      val plugin = entry.plugin ?: continue
+      if (plugin in pluginToEntry) {
+        // Merge comments from duplicate entry
+        pluginToEntry[plugin]!!.comments.addAll(entry.comments)
+      } else {
+        pluginToEntry[plugin] = entry
+      }
+    }
+
+    val uniqueEntries = pluginToEntry.values.toList()
+
+    // Extract sortable key from plugin line
+    fun extractSortKey(pluginLine: String): String =
+      when {
+        pluginLine.contains("id(") -> {
+          // Extract id value: id("plugin.id") or id("plugin.id") version "x"
+          val idMatch = Regex("""id\("([^"]+)"\)""").find(pluginLine)
+          idMatch?.groupValues?.get(1) ?: pluginLine
+        }
+
+        pluginLine.contains("alias(libs.plugins") -> {
+          // Extract alias: alias(libs.plugins.plugin.id)
+          val accessor = pluginLine.substringAfter("alias(libs.plugins.").substringBefore(")")
+          accessor
+        }
+
+        pluginLine.contains("""kotlin("""") -> {
+          // Extract kotlin plugin: kotlin("jvm") -> "kotlin.jvm"
+          val kotlinMatch = Regex("""kotlin\("([^"]+)"\)""").find(pluginLine)
+          "kotlin." + (kotlinMatch?.groupValues?.get(1) ?: pluginLine)
+        }
+
+        pluginLine.contains("""kotlin("""") -> {
+          // Handle backtick syntax: `kotlin-dsl`
+          pluginLine.trim().removeSurrounding("`")
+        }
+
+        else -> {
+          pluginLine
+        }
+      }
+
+    // Sort entries by extracted key
+    val sortedEntries = uniqueEntries.sortedBy { extractSortKey(it.plugin!!) }
+
+    // Build result lines
+    val resultLines = mutableListOf<String>()
+
+    for (entry in sortedEntries) {
+      // Add comments before the plugin
+      for (comment in entry.comments) {
+        resultLines.add(comment)
+      }
+
+      // Add the plugin
+      resultLines.add(entry.plugin!!)
+    }
+
+    // Add trailing comments at the end
+    for (comment in trailingComments) {
+      if (resultLines.isNotEmpty() && resultLines.last().isNotEmpty()) {
+        resultLines.add("")
+      }
+      resultLines.add(comment)
+    }
 
     val indentation = "  "
-    return "\n" + lines.joinToString("\n") { indentation + it } + "\n"
+    return "\n" +
+      resultLines.joinToString("\n") { if (it.isEmpty()) "" else indentation + it } +
+      "\n"
   }
 
   companion object {

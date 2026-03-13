@@ -11,12 +11,12 @@ plugins {
   alias(libs.plugins.androidLibrary) apply false
   alias(libs.plugins.composeCompiler) apply false
   alias(libs.plugins.composeMultiplatform) apply false
+  id("dev.rururu.formatters")
+  id("dev.rururu.generators")
   alias(libs.plugins.kotlin.jvm) apply false
   alias(libs.plugins.kotlinMultiplatform) apply false
   alias(libs.plugins.ktor) apply false
   alias(libs.plugins.spotless)
-  id("dev.rururu.formatters")
-  id("dev.rururu.generators")
 }
 
 spotless {

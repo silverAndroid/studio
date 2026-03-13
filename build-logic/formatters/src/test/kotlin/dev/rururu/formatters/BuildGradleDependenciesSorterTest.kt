@@ -283,10 +283,10 @@ class BuildGradleDependenciesSorterTest {
     val expected =
       """
       plugins {
-        alias(libs.plugins.compose.compiler)
         id("com.android.application")
-        id("org.jetbrains.kotlin.android")
+        alias(libs.plugins.compose.compiler)
         kotlin("jvm")
+        id("org.jetbrains.kotlin.android")
       }
       """
         .trimIndent()
@@ -768,6 +768,172 @@ class BuildGradleDependenciesSorterTest {
 
         // Testing
         testImplementation(libs.junit)
+      }
+      """
+        .trimIndent()
+
+    assertEquals(expected, sorter.apply(input))
+  }
+
+  @Test
+  fun `preserves single comment before plugin`() {
+    val input =
+      """
+      plugins {
+          // Compose compiler for Kotlin Multiplatform
+          alias(libs.plugins.compose.compiler)
+          id("com.android.application")
+      }
+      """
+        .trimIndent()
+
+    val expected =
+      """
+      plugins {
+        id("com.android.application")
+        // Compose compiler for Kotlin Multiplatform
+        alias(libs.plugins.compose.compiler)
+      }
+      """
+        .trimIndent()
+
+    assertEquals(expected, sorter.apply(input))
+  }
+
+  @Test
+  fun `preserves multiple consecutive comments before plugin`() {
+    val input =
+      """
+      plugins {
+          // Required by Ktor client
+          // Kotlin serialization for JSON handling
+          kotlin("serialization")
+          id("com.android.library")
+      }
+      """
+        .trimIndent()
+
+    val expected =
+      """
+      plugins {
+        id("com.android.library")
+        // Required by Ktor client
+        // Kotlin serialization for JSON handling
+        kotlin("serialization")
+      }
+      """
+        .trimIndent()
+
+    assertEquals(expected, sorter.apply(input))
+  }
+
+  @Test
+  fun `keeps comments with their respective plugins when sorted`() {
+    val input =
+      """
+      plugins {
+          // Application plugin for Android
+          id("com.android.application")
+          // Kotlin JVM for server
+          kotlin("jvm")
+          // Compose compiler for UI
+          alias(libs.plugins.compose.compiler)
+      }
+      """
+        .trimIndent()
+
+    val expected =
+      """
+      plugins {
+        // Application plugin for Android
+        id("com.android.application")
+        // Compose compiler for UI
+        alias(libs.plugins.compose.compiler)
+        // Kotlin JVM for server
+        kotlin("jvm")
+      }
+      """
+        .trimIndent()
+
+    assertEquals(expected, sorter.apply(input))
+  }
+
+  @Test
+  fun `deduplicates plugins but preserves unique comments`() {
+    val input =
+      """
+      plugins {
+          // First occurrence
+          id("com.android.library")
+          // Second occurrence - duplicate
+          id("com.android.library")
+      }
+      """
+        .trimIndent()
+
+    val expected =
+      """
+      plugins {
+        // First occurrence
+        // Second occurrence - duplicate
+        id("com.android.library")
+      }
+      """
+        .trimIndent()
+
+    assertEquals(expected, sorter.apply(input))
+  }
+
+  @Test
+  fun `preserves comment at end of plugins block`() {
+    val input =
+      """
+      plugins {
+          id("com.android.application")
+          // TODO: add Kotlin Multiplatform plugin
+      }
+      """
+        .trimIndent()
+
+    val expected =
+      """
+      plugins {
+        id("com.android.application")
+
+        // TODO: add Kotlin Multiplatform plugin
+      }
+      """
+        .trimIndent()
+
+    assertEquals(expected, sorter.apply(input))
+  }
+
+  @Test
+  fun `preserves comments with mixed plugin types when sorted`() {
+    val input =
+      """
+      plugins {
+          // Android app
+          id("com.android.application")
+          // Kotlin Multiplatform
+          kotlin("multiplatform")
+          // Version catalog alias
+          alias(libs.plugins.kotlin.serialization)
+          id("org.jetbrains.kotlin.android")
+      }
+      """
+        .trimIndent()
+
+    val expected =
+      """
+      plugins {
+        // Android app
+        id("com.android.application")
+        // Kotlin Multiplatform
+        kotlin("multiplatform")
+        // Version catalog alias
+        alias(libs.plugins.kotlin.serialization)
+        id("org.jetbrains.kotlin.android")
       }
       """
         .trimIndent()

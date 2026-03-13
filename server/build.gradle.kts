@@ -1,7 +1,7 @@
 plugins {
+  application
   alias(libs.plugins.kotlin.jvm)
   alias(libs.plugins.ktor)
-  application
 }
 
 group = "dev.rururu.cops"
