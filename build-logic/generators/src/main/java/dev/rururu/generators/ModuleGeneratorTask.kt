@@ -302,18 +302,12 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
         ""
       }
 
-    val androidLibPlugin =
-      if (moduleType == ModuleType.ICON || submodule == SubmoduleType.UI) {
-        "\n    alias(libs.plugins.androidLibrary)"
-      } else {
-        ""
-      }
-
     return """
         |import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
         |
         |plugins {
-        |    alias(libs.plugins.kotlinMultiplatform)$composePlugin$androidLibPlugin
+        |    alias(libs.plugins.kotlinMultiplatform)
+        |    alias(libs.plugins.androidLibrary)$composePlugin
         |}
         |
         |kotlin {
