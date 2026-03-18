@@ -53,7 +53,7 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
       when (moduleType) {
         ModuleType.FEATURE -> "feature/$name"
 
-        ModuleType.COMMON -> "common/$name"
+        ModuleType.COMMON -> "shared/$name"
 
         ModuleType.APP,
         ModuleType.STANDALONE -> name
@@ -88,9 +88,9 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     }
 
     if (moduleType == ModuleType.ICON) {
-      val fixedPackageName = "dev.rururu.android.apps.icons"
+      val fixedPackageName = "dev.rururu.cops.icons"
       val packagePath = fixedPackageName.replace(".", "/")
-      val kotlinDir = File(moduleDir, "src/main/kotlin/$packagePath")
+      val kotlinDir = File(moduleDir, "src/commonMain/kotlin/$packagePath")
       kotlinDir.mkdirs()
 
       val iconCode =
@@ -177,22 +177,16 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     submodule: SubmoduleType?,
   ): String {
     val isCommonModule = moduleType == ModuleType.COMMON
-    val isStandaloneModule = moduleType == ModuleType.STANDALONE
     val isIconModule = moduleType == ModuleType.ICON
     val pathWithoutCommon =
       if (isCommonModule) moduleRelativePath.removePrefix("common/") else moduleRelativePath
 
     if (isIconModule) {
-      return "dev.rururu.android.apps.icons.${toHyphenCase(moduleName.get()).replace("-", "")}"
+      return "dev.rururu.cops.icons.${toHyphenCase(moduleName.get()).replace("-", "")}"
     }
 
     val moduleNamespace = pathWithoutCommon.replace("/", ".").replace("-", "_")
-    val namespacePrefix =
-      if (isCommonModule || isStandaloneModule) {
-        "dev.rururu.android.apps"
-      } else {
-        "dev.rururu.android.apps.tailwind"
-      }
+    val namespacePrefix = "dev.rururu.cops"
 
     return if (submodule == null) {
       "$namespacePrefix.$moduleNamespace"
@@ -201,7 +195,7 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     }
   }
 
-  private fun downloadIconCode(url: String): String = java.net.URL(url).readText()
+  private fun downloadIconCode(url: String): String = java.net.URI(url).toURL().readText()
 
   fun transformIconCode(
     code: String,
@@ -270,7 +264,6 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     val namespace = generateNamespace(moduleRelativePath, moduleType, submodule)
     val moduleName = toTypesafeAccessor(moduleRelativePath)
     val hasApiSubmodule = allSubmodules.contains(SubmoduleType.API)
-    val hasImplSubmodule = allSubmodules.contains(SubmoduleType.IMPL)
     val hasUiSubmodule = allSubmodules.contains(SubmoduleType.UI)
 
     val dependencies =
@@ -284,58 +277,69 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
             add("implementation($moduleName.ui)")
           }
           if (submodule == SubmoduleType.UI || moduleType == ModuleType.ICON) {
-            add("implementation(platform(libs.compose.bom))")
-            add("implementation(libs.compose.ui)")
-            add("testImplementation(libs.robolectric)")
-          }
-          if (submodule == SubmoduleType.UI) {
-            add("implementation(libs.compose.foundation)")
             add("implementation(libs.compose.runtime)")
+            add("implementation(libs.compose.foundation)")
             add("implementation(libs.compose.material3)")
-            if (isMultiplatformProject) {
-              add("implementation(libs.compose.uiToolingPreview)")
-              add("debugImplementation(libs.compose.uiTooling)")
-            } else {
-              add("implementation(libs.compose.ui.tooling.preview)")
-              add("debugImplementation(libs.compose.ui.tooling)")
-            }
+            add("implementation(libs.compose.ui)")
+            add("implementation(libs.compose.uiToolingPreview)")
+            add("implementation(libs.compose.components.resources)")
+          }
+          if (submodule == null && moduleType != ModuleType.ICON) {
+            add("implementation(libs.compose.runtime)")
+            add("implementation(libs.compose.foundation)")
+            add("implementation(libs.compose.material3)")
+            add("implementation(libs.compose.ui)")
+            add("implementation(libs.compose.components.resources)")
+            add("implementation(libs.compose.components.uiToolingPreview)")
           }
         }
-        .joinToString("\n    ", prefix = "    ") { it }
+        .joinToString("\n        ") { it }
 
-    val plugins =
-      if (submodule == SubmoduleType.UI) "\n    alias(libs.plugins.kotlin.compose)" else ""
+    val composePlugin =
+      if (submodule == SubmoduleType.UI) {
+        "\n    alias(libs.plugins.composeCompiler)\n    alias(libs.plugins.composeMultiplatform)"
+      } else {
+        ""
+      }
+
+    val androidLibPlugin =
+      if (moduleType == ModuleType.ICON || submodule == SubmoduleType.UI) {
+        "\n    alias(libs.plugins.androidLibrary)"
+      } else {
+        ""
+      }
 
     return """
+        |import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+        |
         |plugins {
-        |    alias(libs.plugins.android.library)$plugins
+        |    alias(libs.plugins.kotlinMultiplatform)$composePlugin$androidLibPlugin
         |}
         |
-        |android {
-        |    namespace = "$namespace"
-        |    compileSdk { version = release(36) }
-        |
-        |    defaultConfig {
-        |        minSdk = 28
-        |        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        |        consumerProguardFiles("consumer-rules.pro")
+        |kotlin {
+        |    android {
+        |        namespace = "$namespace"
+        |        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        |        minSdk = libs.versions.android.minSdk.get().toInt()
         |    }
         |
-        |    buildTypes {
-        |        release {
-        |            isMinifyEnabled = false
-        |            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        |    iosArm64()
+        |    iosSimulatorArm64()
+        |
+        |    jvm()
+        |
+        |    js { browser() }
+        |
+        |    @OptIn(ExperimentalWasmDsl::class) wasmJs { browser() }
+        |
+        |    sourceSets {
+        |        commonMain.dependencies {
+        |            $dependencies
+        |        }
+        |        commonTest.dependencies {
+        |            implementation(libs.kotlin.test)
         |        }
         |    }
-        |    compileOptions {
-        |        sourceCompatibility = JavaVersion.VERSION_11
-        |        targetCompatibility = JavaVersion.VERSION_11
-        |    }
-        |}
-        |
-        |dependencies {
-        |$dependencies
-        |    testImplementation(libs.junit)
         |}
                 """
       .trimMargin()
@@ -351,7 +355,7 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     val packageName = generateNamespace(moduleRelativePath, moduleType, submodule)
     val subPackagePath = packageName.replace(".", "/")
 
-    val kotlinDir = File(subDir, "src/main/kotlin/$subPackagePath")
+    val kotlinDir = File(subDir, "src/commonMain/kotlin/$subPackagePath")
     kotlinDir.mkdirs()
 
     val buildFile = File(subDir, "build.gradle.kts")
