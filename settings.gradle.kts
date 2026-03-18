@@ -40,3 +40,7 @@ include(":composeApp")
 include(":server")
 
 include(":shared")
+
+include(":shared:components:button:ui")
+
+include(":shared:components:ui")
