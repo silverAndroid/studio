@@ -3,6 +3,7 @@ import dev.rururu.formatters.BuildGradleDependenciesSorter
 import dev.rururu.formatters.LibsVersionsTomlSorter
 import dev.rururu.formatters.SettingsGradleSorter
 import dev.rururu.generators.ModuleGeneratorTask
+import org.gradle.api.tasks.testing.Test
 
 plugins {
   // this is necessary to avoid the plugins to be loaded multiple times
@@ -16,6 +17,7 @@ plugins {
   alias(libs.plugins.kotlinJvm) apply false
   alias(libs.plugins.kotlinMultiplatform) apply false
   alias(libs.plugins.ktor) apply false
+  alias(libs.plugins.roborazzi) apply false
   alias(libs.plugins.spotless)
 }
 
@@ -27,6 +29,8 @@ spotless {
       "androidApp/src/**/*.kt",
       "server/src/**/*.kt",
       "build-logic/**/*.kt",
+      "feature/**/*.kt",
+      "icons/**/*.kt",
     )
     targetExclude("**/build/**/*.kt")
     ktlint().customRuleSets(listOf("io.nlopez.compose.rules:ktlint:0.5.6"))
@@ -40,6 +44,8 @@ spotless {
       "androidApp/*.gradle.kts",
       "server/*.gradle.kts",
       "build-logic/**/build.gradle.kts",
+      "feature/**/build.gradle.kts",
+      "icons/**/build.gradle.kts",
     )
     ktlint()
     addStep(
@@ -89,3 +95,25 @@ val installGitHooks by
 
 // Ensure hooks are installed when syncing gradle
 tasks.register("prepareGitHooks") { dependsOn(installGitHooks) }
+
+subprojects {
+  tasks.withType<Test>().configureEach {
+    systemProperty("user.language", "en")
+    systemProperty("user.country", "US")
+    systemProperty("user.timezone", "UTC")
+  }
+}
+
+tasks.register("verifyScreenshots") {
+  dependsOn(
+    ":feature:auth:ui:verifyRoborazziAndroidHostTest",
+    ":shared:components:button:ui:verifyRoborazziAndroidHostTest",
+  )
+}
+
+tasks.register("recordScreenshots") {
+  dependsOn(
+    ":feature:auth:ui:syncRoborazziScreenshots",
+    ":shared:components:button:ui:syncRoborazziScreenshots",
+  )
+}

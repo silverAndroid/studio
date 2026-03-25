@@ -75,6 +75,19 @@ in your IDE's toolbar or run it directly from the terminal:
 To build and run the development version of the iOS app, use the run configuration from the run widget
 in your IDE’s toolbar or open the [/iosApp](./iosApp) directory in Xcode and run it from there.
 
+### Screenshot Tests (Android)
+
+- Record/update baselines:
+  ```shell
+  ./gradlew recordScreenshots
+  ```
+- Verify screenshots against baselines:
+  ```shell
+  ./gradlew verifyScreenshots
+  ```
+
+Roborazzi output is generated under each module's `build` directory.
+
 ---
 
 Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html),
