@@ -114,6 +114,7 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     if (!isDryRun) {
       updateSettingsGradle(moduleRelativePath, submodulesList)
       updateAppBuildGradle(moduleRelativePath, submodulesList)
+      updateRootScreenshotTasks(moduleRelativePath, submodulesList)
     }
   }
 
@@ -302,19 +303,100 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
         ""
       }
 
+    val roborazziPlugin =
+      if (submodule == SubmoduleType.UI) {
+        "\n    alias(libs.plugins.roborazzi)"
+      } else {
+        ""
+      }
+
+    val hostTestConfig =
+      if (submodule == SubmoduleType.UI) {
+        "\n\n        withHostTest { isIncludeAndroidResources = true }"
+      } else {
+        ""
+      }
+
+    val androidHostTestDependencies =
+      if (submodule == SubmoduleType.UI) {
+        """
+        |
+        |        getByName("androidHostTest").dependencies {
+        |            implementation(libs.androidx.test.core)
+        |            implementation(libs.compose.uiTestJunit4)
+        |            implementation(libs.junit)
+        |            implementation(libs.robolectric)
+        |            implementation(libs.roborazzi.compose)
+        |            implementation(libs.roborazzi.composePreviewScannerSupport)
+        |            implementation(libs.composablePreviewScanner.android)
+        |            implementation(libs.composablePreviewScanner.common)
+        |        }
+        """
+          .trimMargin()
+      } else {
+        ""
+      }
+
+    val roborazziConfig =
+      if (submodule == SubmoduleType.UI) {
+        """
+        |
+        |roborazzi {
+        |    generateComposePreviewRobolectricTests {
+        |        enable = true
+        |        packages = listOf("$namespace")
+        |        robolectricConfig = mapOf("sdk" to "[32]")
+        |        includePrivatePreviews = true
+        |    }
+        |}
+                    """
+          .trimMargin()
+      } else {
+        ""
+      }
+
+    val syncRoborazziTask =
+      if (submodule == SubmoduleType.UI) {
+        """
+        |
+        |tasks.register<Copy>("syncRoborazziScreenshots") {
+        |    dependsOn("recordRoborazziAndroidHostTest")
+        |
+        |    val screenshotsDir = layout.projectDirectory.dir("screenshots").asFile
+        |    from(layout.buildDirectory.dir("outputs/roborazzi"))
+        |    into(screenshotsDir)
+        |
+        |    doFirst {
+        |        screenshotsDir.mkdirs()
+        |        screenshotsDir
+        |            .resolve(".gitignore")
+        |            .writeText(
+        |                "*_actual.png\n" +
+        |                    "*_compare.png\n" +
+        |                    "build.gradle.kts\n" +
+        |                    "/build\n"
+        |            )
+        |    }
+        |}
+        """
+          .trimMargin()
+      } else {
+        ""
+      }
+
     return """
         |import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
         |
         |plugins {
         |    alias(libs.plugins.kotlinMultiplatform)
-        |    alias(libs.plugins.androidLibrary)$composePlugin
+        |    alias(libs.plugins.androidLibrary)$composePlugin$roborazziPlugin
         |}
         |
         |kotlin {
         |    android {
         |        namespace = "$namespace"
         |        compileSdk = libs.versions.android.compileSdk.get().toInt()
-        |        minSdk = libs.versions.android.minSdk.get().toInt()
+        |        minSdk = libs.versions.android.minSdk.get().toInt()$hostTestConfig
         |    }
         |
         |    iosArm64()
@@ -332,9 +414,9 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
         |        }
         |        commonTest.dependencies {
         |            implementation(libs.kotlin.test)
-        |        }
+        |        }$androidHostTestDependencies
         |    }
-        |}
+        |}$roborazziConfig$syncRoborazziTask
                 """
       .trimMargin()
   }
@@ -438,5 +520,84 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
       }
     }
     buildFile.writeText(lines.joinToString("\n") + "\n")
+  }
+
+  private fun updateRootScreenshotTasks(
+    moduleRelativePath: String,
+    submodules: List<SubmoduleType>,
+  ) {
+    if (!submodules.contains(SubmoduleType.UI)) {
+      return
+    }
+
+    val rootBuildFile = File(layout.projectDirectory.asFile, "build.gradle.kts")
+    if (!rootBuildFile.exists()) {
+      println("Root build.gradle.kts not found, skipping screenshot task updates...")
+      return
+    }
+
+    val modulePath = ":${moduleRelativePath.replace("/", ":")}:ui"
+    val verifyTaskDependency = "\"$modulePath:verifyRoborazziAndroidHostTest\","
+    val recordTaskDependency = "\"$modulePath:syncRoborazziScreenshots\","
+
+    val lines = rootBuildFile.readLines().toMutableList()
+    var changed = false
+
+    changed =
+      insertDependsOnTaskLine(
+        lines = lines,
+        taskName = "verifyScreenshots",
+        dependencyLine = verifyTaskDependency,
+      ) || changed
+
+    changed =
+      insertDependsOnTaskLine(
+        lines = lines,
+        taskName = "recordScreenshots",
+        dependencyLine = recordTaskDependency,
+      ) || changed
+
+    if (changed) {
+      rootBuildFile.writeText(lines.joinToString("\n") + "\n")
+      println("Updated root build.gradle.kts screenshot aggregate tasks")
+    }
+  }
+
+  private fun insertDependsOnTaskLine(
+    lines: MutableList<String>,
+    taskName: String,
+    dependencyLine: String,
+  ): Boolean {
+    if (lines.any { it.trim() == dependencyLine.trim() }) {
+      return false
+    }
+
+    var taskStartIndex = -1
+    var dependsOnStartIndex = -1
+    for (i in lines.indices) {
+      val line = lines[i]
+      if (line.contains("tasks.register(\"$taskName\")")) {
+        taskStartIndex = i
+      }
+
+      if (
+        taskStartIndex > -1 && dependsOnStartIndex == -1 && line.trim().startsWith("dependsOn(")
+      ) {
+        dependsOnStartIndex = i
+      }
+
+      if (dependsOnStartIndex > -1 && line.trim() == ")") {
+        lines.add(i, "    $dependencyLine")
+        return true
+      }
+
+      if (
+        taskStartIndex > -1 && i > taskStartIndex && line.trim() == "}" && dependsOnStartIndex == -1
+      ) {
+        break
+      }
+    }
+
+    return false
   }
 }
