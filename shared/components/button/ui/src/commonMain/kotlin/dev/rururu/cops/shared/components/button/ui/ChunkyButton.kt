@@ -13,43 +13,49 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.rururu.cops.shared.components.ui.COpsTheme
 import dev.rururu.cops.shared.components.ui.chunkyStyle
 
 @Composable
 fun ChunkyButton(
-    text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = COpsTheme.colors.primary,
-    contentColor: Color = COpsTheme.colors.text
+    contentColor: Color = COpsTheme.colors.onPrimary,
+    content: @Composable (TextStyle, Color) -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
 
-    Box(
-        modifier = modifier
-            .chunkyStyle(
-                isPressed = isPressed,
-                shape = RoundedCornerShape(16.dp), // Buttons use 16px, cards use 24px
-                backgroundColor = containerColor
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null, // Disables the Material ripple for a solid tactile feel
-                onClick = onClick
-            )
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = contentColor,
-            fontWeight = FontWeight.Black,
-            fontSize = 18.sp
-        )
+  Box(
+      modifier =
+          modifier
+              .chunkyStyle(
+                  isPressed = isPressed,
+                  shape = RoundedCornerShape(16.dp), // Buttons use 16px, cards use 24px
+                  backgroundColor = containerColor,
+              )
+              .clickable(
+                  interactionSource = interactionSource,
+                  indication = null, // Disables the Material ripple for a solid tactile feel
+                  onClick = onClick,
+              )
+              .padding(horizontal = 24.dp, vertical = 16.dp),
+      contentAlignment = Alignment.Center,
+  ) {
+    content(COpsTheme.typography.buttonChunky, contentColor)
+  }
+}
+
+@Preview
+@Composable
+fun ChunkyButtonPreview() {
+  COpsTheme {
+    ChunkyButton(onClick = {}) { style, color ->
+      Text(text = "Sign in with Google", style = style, color = color)
     }
+  }
 }

@@ -1,39 +1,83 @@
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 
 plugins {
-    alias(libs.plugins.kotlinMultiplatform)
-    alias(libs.plugins.composeCompiler)
-    alias(libs.plugins.composeMultiplatform)
-    alias(libs.plugins.androidLibrary)
+  alias(libs.plugins.kotlinMultiplatform)
+  alias(libs.plugins.composeCompiler)
+  alias(libs.plugins.composeMultiplatform)
+  alias(libs.plugins.androidLibrary)
+  alias(libs.plugins.roborazzi)
 }
 
 kotlin {
-    android {
-        namespace = "dev.rururu.cops.shared.components.ui"
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
-        minSdk = libs.versions.android.minSdk.get().toInt()
+  android {
+    namespace = "dev.rururu.cops.shared.components.ui"
+    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    minSdk = libs.versions.android.minSdk.get().toInt()
+
+    withHostTest { isIncludeAndroidResources = true }
+  }
+
+  iosArm64()
+  iosSimulatorArm64()
+
+  jvm()
+
+  js { browser() }
+
+  @OptIn(ExperimentalWasmDsl::class) wasmJs { browser() }
+
+  sourceSets {
+    commonMain.dependencies {
+      implementation(libs.compose.runtime)
+      implementation(libs.compose.foundation)
+      implementation(libs.compose.material3)
+      implementation(libs.compose.ui)
+      implementation(libs.compose.uiToolingPreview)
+      implementation(libs.compose.components.resources)
     }
+    commonTest.dependencies { implementation(libs.kotlin.test) }
 
-    iosArm64()
-    iosSimulatorArm64()
-
-    jvm()
-
-    js { browser() }
-
-    @OptIn(ExperimentalWasmDsl::class) wasmJs { browser() }
-
-    sourceSets {
-        commonMain.dependencies {
-            implementation(libs.compose.runtime)
-        implementation(libs.compose.foundation)
-        implementation(libs.compose.material3)
-        implementation(libs.compose.ui)
-        implementation(libs.compose.uiToolingPreview)
-        implementation(libs.compose.components.resources)
-        }
-        commonTest.dependencies {
-            implementation(libs.kotlin.test)
-        }
+    getByName("androidHostTest").dependencies {
+      implementation(libs.androidx.test.core)
+      implementation(libs.compose.uiTestJunit4)
+      implementation(libs.junit)
+      implementation(libs.robolectric)
+      implementation(libs.roborazzi.compose)
+      implementation(libs.roborazzi.composePreviewScannerSupport)
+      implementation(libs.composablePreviewScanner.android)
+      implementation(libs.composablePreviewScanner.common)
     }
+  }
+}
+
+roborazzi {
+  generateComposePreviewRobolectricTests {
+    enable = true
+    packages = listOf("dev.rururu.cops.shared.components.ui")
+    robolectricConfig = mapOf("sdk" to "[32]")
+    includePrivatePreviews = true
+  }
+}
+
+tasks.register<Copy>("syncRoborazziScreenshots") {
+  dependsOn("recordRoborazziAndroidHostTest")
+
+  val screenshotsDir = layout.projectDirectory.dir("screenshots").asFile
+  from(layout.buildDirectory.dir("outputs/roborazzi"))
+  into(screenshotsDir)
+
+  doFirst {
+    screenshotsDir.mkdirs()
+    screenshotsDir
+        .resolve(".gitignore")
+        .writeText(
+            """
+            *_actual.png
+            *_compare.png
+            build.gradle.kts
+            /build
+            """
+                .trimIndent() + "\n"
+        )
+  }
 }

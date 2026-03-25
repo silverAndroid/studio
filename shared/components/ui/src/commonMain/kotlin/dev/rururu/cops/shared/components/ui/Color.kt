@@ -8,6 +8,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 
 class COpsColors(
     primary: Color,
+    onPrimary: Color,
     background: Color,
     surface: Color,
     text: Color,
@@ -15,6 +16,8 @@ class COpsColors(
     accent: Color
 ) {
     var primary by mutableStateOf(primary)
+        private set
+    var onPrimary by mutableStateOf(onPrimary)
         private set
     var background by mutableStateOf(background)
         private set
@@ -31,6 +34,7 @@ class COpsColors(
 // Instantiate your specific hex codes
 fun lightColors() = COpsColors(
     primary = Color(0xFFFF5A5F),
+    onPrimary = Color(0xFFFFFFFF),
     background = Color(0xFFFFF8F0),
     surface = Color(0xFFFFFFFF),
     text = Color(0xFF2B2D42),

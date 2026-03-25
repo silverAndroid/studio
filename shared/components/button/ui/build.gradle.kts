@@ -1,3 +1,5 @@
+@file:OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 
 plugins {
@@ -5,6 +7,7 @@ plugins {
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.androidLibrary)
+    alias(libs.plugins.roborazzi)
 }
 
 kotlin {
@@ -12,6 +15,10 @@ kotlin {
         namespace = "dev.rururu.cops.shared.components.button.ui"
         compileSdk = libs.versions.android.compileSdk.get().toInt()
         minSdk = libs.versions.android.minSdk.get().toInt()
+
+        withHostTest {
+            isIncludeAndroidResources = true
+        }
     }
 
     iosArm64()
@@ -24,6 +31,10 @@ kotlin {
     @OptIn(ExperimentalWasmDsl::class) wasmJs { browser() }
 
     sourceSets {
+        androidMain.dependencies {
+            implementation(libs.compose.uiTooling)
+        }
+
         commonMain.dependencies {
             implementation(projects.shared.components.ui)
             implementation(libs.compose.runtime)
@@ -36,5 +47,44 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
+
+        getByName("androidHostTest").dependencies {
+            implementation(libs.androidx.test.core)
+            implementation(libs.compose.uiTestJunit4)
+            implementation(libs.junit)
+            implementation(libs.robolectric)
+            implementation(libs.roborazzi.compose)
+            implementation(libs.roborazzi.composePreviewScannerSupport)
+            implementation(libs.composablePreviewScanner.android)
+        }
+    }
+}
+
+roborazzi {
+    generateComposePreviewRobolectricTests {
+        enable = true
+        packages = listOf("dev.rururu.cops.shared.components.button.ui")
+        robolectricConfig = mapOf("sdk" to "[32]")
+        includePrivatePreviews = true
+    }
+}
+
+tasks.register<Copy>("syncRoborazziScreenshots") {
+    dependsOn("recordRoborazziAndroidHostTest")
+
+    val screenshotsDir = layout.projectDirectory.dir("screenshots").asFile
+    from(layout.buildDirectory.dir("outputs/roborazzi"))
+    into(screenshotsDir)
+
+    doFirst {
+        screenshotsDir.mkdirs()
+        screenshotsDir.resolve(".gitignore").writeText(
+            """
+            *_actual.png
+            *_compare.png
+            build.gradle.kts
+            /build
+            """.trimIndent() + "\n"
+        )
     }
 }

@@ -2,11 +2,13 @@ import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 
 plugins {
   alias(libs.plugins.androidLibrary)
+  alias(libs.plugins.composeCompiler)
+  alias(libs.plugins.composeMultiplatform)
   alias(libs.plugins.kotlinMultiplatform)
 }
 
 kotlin {
-  androidLibrary {
+  android {
     namespace = "dev.rururu.cops.shared"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
     minSdk = libs.versions.android.minSdk.get().toInt()
@@ -23,7 +25,9 @@ kotlin {
 
   sourceSets {
     commonMain.dependencies {
-      // put your Multiplatform dependencies here
+      implementation(libs.compose.components.resources)
+      implementation(libs.compose.runtime)
+      implementation(libs.compose.ui)
     }
     commonTest.dependencies { implementation(libs.kotlin.test) }
   }
