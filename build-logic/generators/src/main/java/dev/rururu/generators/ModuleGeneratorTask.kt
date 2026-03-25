@@ -1,8 +1,11 @@
 package dev.rururu.generators
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
 import org.gradle.api.file.ProjectLayout
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
@@ -111,7 +114,16 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
       iconFile.writeText(transformedCode)
     }
 
-    if (!isDryRun) {
+    if (isDryRun) {
+      val includedProjects =
+        if (submodulesList.isEmpty()) {
+          listOf(moduleRelativePath)
+        } else {
+          submodulesList.map { "$moduleRelativePath:$it" }
+        }
+      bootstrapDryRunGradleProject(targetRootDir, includedProjects)
+      verifyGeneratedModulesCompile(targetRootDir, includedProjects)
+    } else {
       updateSettingsGradle(moduleRelativePath, submodulesList)
       updateAppBuildGradle(moduleRelativePath, submodulesList)
       updateRootScreenshotTasks(moduleRelativePath, submodulesList)
@@ -291,7 +303,7 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
             add("implementation(libs.compose.material3)")
             add("implementation(libs.compose.ui)")
             add("implementation(libs.compose.components.resources)")
-            add("implementation(libs.compose.components.uiToolingPreview)")
+            add("implementation(libs.compose.uiToolingPreview)")
           }
         }
         .joinToString("\n        ") { it }
@@ -442,6 +454,180 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     gitignoreFile.writeText("/build")
 
     println("Created submodule at: ${subDir.absolutePath}")
+  }
+
+  private fun bootstrapDryRunGradleProject(tmpRootDir: File, includedProjects: List<String>) {
+    val sourceRoot = layout.projectDirectory.asFile
+
+    val gradleDir = File(tmpRootDir, "gradle")
+    gradleDir.mkdirs()
+    copyFile(File(sourceRoot, "gradle/libs.versions.toml"), File(gradleDir, "libs.versions.toml"))
+    copyFile(
+      File(sourceRoot, "gradle/gradle-daemon-jvm.properties"),
+      File(gradleDir, "gradle-daemon-jvm.properties"),
+    )
+
+    val wrapperDir = File(gradleDir, "wrapper")
+    wrapperDir.mkdirs()
+    copyFile(
+      File(sourceRoot, "gradle/wrapper/gradle-wrapper.jar"),
+      File(wrapperDir, "gradle-wrapper.jar"),
+    )
+    copyFile(
+      File(sourceRoot, "gradle/wrapper/gradle-wrapper.properties"),
+      File(wrapperDir, "gradle-wrapper.properties"),
+    )
+
+    val gradlew = File(sourceRoot, "gradlew")
+    val gradlewTarget = File(tmpRootDir, "gradlew")
+    copyFile(gradlew, gradlewTarget)
+    gradlewTarget.setExecutable(true)
+    copyFile(File(sourceRoot, "gradlew.bat"), File(tmpRootDir, "gradlew.bat"))
+    copyFile(File(sourceRoot, "gradle.properties"), File(tmpRootDir, "gradle.properties"))
+
+    val settingsFile = File(tmpRootDir, "settings.gradle.kts")
+    val includeLines =
+      includedProjects.joinToString("\n") { projectPath ->
+        "include(\":${projectPath.replace("/", ":")}\")"
+      }
+
+    settingsFile.writeText(
+      """
+      |rootProject.name = "module-generator-dry-run"
+      |
+      |enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
+      |
+      |pluginManagement {
+      |  repositories {
+      |    google {
+      |      mavenContent {
+      |        includeGroupAndSubgroups("androidx")
+      |        includeGroupAndSubgroups("com.android")
+      |        includeGroupAndSubgroups("com.google")
+      |      }
+      |    }
+      |    mavenCentral()
+      |    gradlePluginPortal()
+      |  }
+      |}
+      |
+      |plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }
+      |
+      |dependencyResolutionManagement {
+      |  repositories {
+      |    google {
+      |      mavenContent {
+      |        includeGroupAndSubgroups("androidx")
+      |        includeGroupAndSubgroups("com.android")
+      |        includeGroupAndSubgroups("com.google")
+      |      }
+      |    }
+      |    mavenCentral()
+      |  }
+      |}
+      |
+      |$includeLines
+                """
+        .trimMargin() + "\n"
+    )
+
+    File(tmpRootDir, "build.gradle.kts")
+      .writeText(
+        """
+        |plugins {
+        |  alias(libs.plugins.androidApplication) apply false
+        |  alias(libs.plugins.androidLibrary) apply false
+        |  alias(libs.plugins.composeCompiler) apply false
+        |  alias(libs.plugins.composeMultiplatform) apply false
+        |  alias(libs.plugins.kotlinJvm) apply false
+        |  alias(libs.plugins.kotlinMultiplatform) apply false
+        |  alias(libs.plugins.ktor) apply false
+        |  alias(libs.plugins.roborazzi) apply false
+        |}
+        """
+          .trimMargin() + "\n"
+      )
+  }
+
+  private fun verifyGeneratedModulesCompile(tmpRootDir: File, includedProjects: List<String>) {
+    val projectPaths = includedProjects.map { ":${it.replace("/", ":")}" }
+    val taskCandidates =
+      listOf(
+        "compileCommonMainKotlinMetadata",
+        "compileKotlinJvm",
+        "compileDebugKotlinAndroid",
+        "compileReleaseKotlinAndroid",
+        "compileKotlinAndroid",
+      )
+
+    val compileTasks =
+      projectPaths
+        .flatMap { projectPath ->
+          val availableTaskNames = listProjectTaskNames(tmpRootDir, projectPath)
+          taskCandidates.mapNotNull { taskName ->
+            if (availableTaskNames.contains(taskName)) "$projectPath:$taskName" else null
+          }
+        }
+        .distinct()
+
+    if (compileTasks.isEmpty()) {
+      throw GradleException(
+        "Dry-run verification could not find compile tasks for generated modules in ${tmpRootDir.absolutePath}."
+      )
+    }
+
+    val command = listOf("./gradlew", "--no-daemon") + compileTasks
+    println("Dry-run compile verification command: ${command.joinToString(" ")}")
+
+    val exitCode = runProcess(tmpRootDir, command)
+
+    if (exitCode != 0) {
+      throw GradleException(
+        "Dry-run compilation failed for generated modules in ${tmpRootDir.absolutePath}."
+      )
+    }
+
+    println("Dry-run compilation succeeded for generated modules in ${tmpRootDir.absolutePath}")
+  }
+
+  private fun listProjectTaskNames(tmpRootDir: File, projectPath: String): Set<String> {
+    val process =
+      ProcessBuilder("./gradlew", "--no-daemon", "$projectPath:tasks", "--all")
+        .directory(tmpRootDir)
+        .redirectErrorStream(true)
+        .start()
+
+    val output = process.inputStream.bufferedReader().readText()
+    val exitCode = process.waitFor()
+
+    if (exitCode != 0) {
+      throw GradleException("Failed to query tasks for $projectPath in ${tmpRootDir.absolutePath}.")
+    }
+
+    return output
+      .lineSequence()
+      .map { it.trim() }
+      .filter { it.contains(" - ") && !it.startsWith("-") }
+      .map { it.substringBefore(" - ").trim() }
+      .filter { it.isNotBlank() && !it.contains(" ") }
+      .toSet()
+  }
+
+  private fun runProcess(workingDir: File, command: List<String>): Int {
+    val process = ProcessBuilder(command).directory(workingDir).redirectErrorStream(true).start()
+
+    process.inputStream.bufferedReader().useLines { lines -> lines.forEach(::println) }
+    return process.waitFor()
+  }
+
+  private fun copyFile(source: File, target: File) {
+    if (!source.exists()) {
+      throw GradleException(
+        "Required file not found while bootstrapping dry-run project: ${source.path}"
+      )
+    }
+    target.parentFile?.mkdirs()
+    Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
   }
 
   private fun updateSettingsGradle(moduleRelativePath: String, submodules: List<SubmoduleType>) {
