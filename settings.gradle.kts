@@ -37,6 +37,18 @@ include(":androidApp")
 
 include(":composeApp")
 
+include(":feature:auth:api")
+
+include(":feature:auth:impl")
+
+include(":feature:auth:ui")
+
+include(":icons:apple")
+
+include(":icons:google")
+
+include(":icons:import-contacts")
+
 include(":server")
 
 include(":shared")

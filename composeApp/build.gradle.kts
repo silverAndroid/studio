@@ -8,7 +8,7 @@ plugins {
 }
 
 kotlin {
-  androidLibrary {
+  android {
     namespace = "dev.rururu.cops.compose"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
     minSdk = libs.versions.android.minSdk.get().toInt()
@@ -34,6 +34,8 @@ kotlin {
 
   sourceSets {
     androidMain.dependencies {
+      implementation(projects.feature.auth.impl)
+
       implementation(libs.compose.uiToolingPreview)
 
       implementation(libs.androidx.activity.compose)
