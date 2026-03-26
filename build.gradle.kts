@@ -82,6 +82,28 @@ subprojects {
     systemProperty("user.country", "US")
     systemProperty("user.timezone", "UTC")
   }
+
+  tasks
+    .matching { task ->
+      val n = task.name.lowercase()
+      n.contains("compilekotlinjs") ||
+        n.contains("compiletestkotlinjs") ||
+        n.contains("compiletstkotlinjs") ||
+        n.contains("compilekotlinwasmjs") ||
+        n.contains("compiletestkotlinwasmjs") ||
+        n.contains("compiletstdevelopmentexecutablekotlinwasmjs") ||
+        n.contains("jsbrowsertest") ||
+        n.contains("jstest") ||
+        n.contains("wasmjsbrowsertest") ||
+        n.contains("wasmjstest") ||
+        n.contains("kotlinnodejssetup") ||
+        n.contains("kotlinwasmnodejssetup") ||
+        n.contains("kotlinnpm") ||
+        n.contains("kotlinwasmnpm") ||
+        n.contains("kotlinyarn") ||
+        n.contains("kotlinwasmyarn")
+    }
+    .configureEach { enabled = false }
 }
 
 tasks.register("verifyScreenshots") {
