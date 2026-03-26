@@ -1,5 +1,6 @@
 @file:OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
 
+import org.gradle.api.provider.Provider
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 
 plugins {
@@ -9,6 +10,9 @@ plugins {
   alias(libs.plugins.kotlinMultiplatform)
   alias(libs.plugins.roborazzi)
 }
+
+val enableScreenshots: Provider<Boolean> =
+  providers.gradleProperty("enableScreenshots").map { it.toBoolean() }.orElse(false)
 
 kotlin {
   android {
@@ -56,34 +60,36 @@ kotlin {
   }
 }
 
-roborazzi {
-  generateComposePreviewRobolectricTests {
-    enable = true
-    packages = listOf("dev.rururu.cops.shared.components.button.ui")
-    robolectricConfig = mapOf("sdk" to "[32]")
-    includePrivatePreviews = true
+if (enableScreenshots.get()) {
+  roborazzi {
+    generateComposePreviewRobolectricTests {
+      enable = true
+      packages = listOf("dev.rururu.cops.shared.components.button.ui")
+      robolectricConfig = mapOf("sdk" to "[32]")
+      includePrivatePreviews = true
+    }
   }
-}
 
-tasks.register<Copy>("syncRoborazziScreenshots") {
-  dependsOn("recordRoborazziAndroidHostTest")
+  tasks.register<Copy>("syncRoborazziScreenshots") {
+    dependsOn("recordRoborazziAndroidHostTest")
 
-  val screenshotsDir = layout.projectDirectory.dir("screenshots").asFile
-  from(layout.buildDirectory.dir("outputs/roborazzi"))
-  into(screenshotsDir)
+    val screenshotsDir = layout.projectDirectory.dir("screenshots").asFile
+    from(layout.buildDirectory.dir("outputs/roborazzi"))
+    into(screenshotsDir)
 
-  doFirst {
-    screenshotsDir.mkdirs()
-    screenshotsDir
-      .resolve(".gitignore")
-      .writeText(
-        """
-        *_actual.png
-        *_compare.png
-        build.gradle.kts
-        /build
-        """
-          .trimIndent() + "\n"
-      )
+    doFirst {
+      screenshotsDir.mkdirs()
+      screenshotsDir
+        .resolve(".gitignore")
+        .writeText(
+          """
+          *_actual.png
+          *_compare.png
+          build.gradle.kts
+          /build
+          """
+            .trimIndent() + "\n"
+        )
+    }
   }
 }

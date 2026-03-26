@@ -85,6 +85,11 @@ subprojects {
 }
 
 tasks.register("verifyScreenshots") {
+  doFirst {
+    if (!providers.gradleProperty("enableScreenshots").map(String::toBoolean).orElse(false).get()) {
+      throw GradleException("Screenshots are disabled. Re-run with -PenableScreenshots=true")
+    }
+  }
   dependsOn(
     ":feature:auth:ui:verifyRoborazziAndroidHostTest",
     ":shared:components:button:ui:verifyRoborazziAndroidHostTest",
@@ -92,6 +97,11 @@ tasks.register("verifyScreenshots") {
 }
 
 tasks.register("recordScreenshots") {
+  doFirst {
+    if (!providers.gradleProperty("enableScreenshots").map(String::toBoolean).orElse(false).get()) {
+      throw GradleException("Screenshots are disabled. Re-run with -PenableScreenshots=true")
+    }
+  }
   dependsOn(
     ":feature:auth:ui:syncRoborazziScreenshots",
     ":shared:components:button:ui:syncRoborazziScreenshots",
