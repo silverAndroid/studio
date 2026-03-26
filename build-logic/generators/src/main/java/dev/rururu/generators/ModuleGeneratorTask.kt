@@ -640,11 +640,11 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
         } else {
           submodules.map { sub ->
             "include(\":${
-                                moduleRelativePath.replace(
-                                    "/",
-                                    ":",
-                                )
-                            }:$sub\")"
+                            moduleRelativePath.replace(
+                                "/",
+                                ":",
+                            )
+                        }:$sub\")"
           }
         }
       var changed = false
@@ -695,11 +695,11 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
           lines.add(i, dep)
           println(
             "Added :${
-                                moduleRelativePath.replace(
-                                    "/",
-                                    ":",
-                                )
-                            }:impl to ${buildFile.path}"
+                            moduleRelativePath.replace(
+                                "/",
+                                ":",
+                            )
+                        }:impl to ${buildFile.path}"
           )
         }
         break

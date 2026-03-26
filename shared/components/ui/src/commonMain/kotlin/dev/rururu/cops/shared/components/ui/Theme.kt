@@ -5,15 +5,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 
 @Composable
 fun COpsTheme(
-    colors: COpsColors = lightColors(), // You could add darkColors() here later
-    content: @Composable () -> Unit,
+  colors: COpsColors = lightColors(), // You could add darkColors() here later
+  content: @Composable () -> Unit,
 ) {
   val typography = COpsTypography()
 
   CompositionLocalProvider(
-      LocalCOpsColors provides colors,
-      LocalCOpsTypography provides typography,
-      content = content,
+    LocalCOpsColors provides colors,
+    LocalCOpsTypography provides typography,
+    content = content,
   )
 }
 

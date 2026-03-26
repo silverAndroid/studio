@@ -3,7 +3,6 @@ import dev.rururu.formatters.BuildGradleDependenciesSorter
 import dev.rururu.formatters.LibsVersionsTomlSorter
 import dev.rururu.formatters.SettingsGradleSorter
 import dev.rururu.generators.ModuleGeneratorTask
-import org.gradle.api.tasks.testing.Test
 
 plugins {
   // this is necessary to avoid the plugins to be loaded multiple times
@@ -23,30 +22,17 @@ plugins {
 
 spotless {
   kotlin {
-    target(
-      "shared/src/**/*.kt",
-      "composeApp/src/**/*.kt",
-      "androidApp/src/**/*.kt",
-      "server/src/**/*.kt",
-      "build-logic/**/*.kt",
-      "feature/**/*.kt",
-      "icons/**/*.kt",
-    )
+    target("**/*.kt")
     targetExclude("**/build/**/*.kt")
-    ktlint().customRuleSets(listOf("io.nlopez.compose.rules:ktlint:0.5.6"))
+    ktlint()
+      .customRuleSets(listOf("io.nlopez.compose.rules:ktlint:0.5.6"))
+      .editorConfigOverride(
+        mapOf("compose_allowed_composition_locals" to "LocalCOpsColors,LocalCOpsTypography")
+      )
     ktfmt().googleStyle()
   }
   kotlinGradle {
-    target(
-      "*.gradle.kts",
-      "shared/*.gradle.kts",
-      "composeApp/*.gradle.kts",
-      "androidApp/*.gradle.kts",
-      "server/*.gradle.kts",
-      "build-logic/**/build.gradle.kts",
-      "feature/**/build.gradle.kts",
-      "icons/**/build.gradle.kts",
-    )
+    target("**/*.gradle.kts")
     ktlint()
     addStep(
       FormatterStep.create("sortDependencies", BuildGradleDependenciesSorter()) { sorter -> sorter }
@@ -54,13 +40,7 @@ spotless {
     ktfmt().googleStyle()
   }
   format("markdown") {
-    target(
-      "*.md",
-      "shared/src/**/*.md",
-      "composeApp/src/**/*.md",
-      "androidApp/src/**/*.md",
-      "server/src/**/*.md",
-    )
+    target("**/*.md")
     trimTrailingWhitespace()
     leadingTabsToSpaces(2)
     endWithNewline()

@@ -21,30 +21,30 @@ import dev.rururu.cops.shared.components.ui.chunkyStyle
 
 @Composable
 fun ChunkyButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    containerColor: Color = COpsTheme.colors.primary,
-    contentColor: Color = COpsTheme.colors.onPrimary,
-    content: @Composable (TextStyle, Color) -> Unit,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  containerColor: Color = COpsTheme.colors.primary,
+  contentColor: Color = COpsTheme.colors.onPrimary,
+  content: @Composable (TextStyle, Color) -> Unit,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
 
   Box(
-      modifier =
-          modifier
-              .chunkyStyle(
-                  isPressed = isPressed,
-                  shape = RoundedCornerShape(16.dp), // Buttons use 16px, cards use 24px
-                  backgroundColor = containerColor,
-              )
-              .clickable(
-                  interactionSource = interactionSource,
-                  indication = null, // Disables the Material ripple for a solid tactile feel
-                  onClick = onClick,
-              )
-              .padding(horizontal = 24.dp, vertical = 16.dp),
-      contentAlignment = Alignment.Center,
+    modifier =
+      modifier
+        .chunkyStyle(
+          isPressed = isPressed,
+          shape = RoundedCornerShape(16.dp), // Buttons use 16px, cards use 24px
+          backgroundColor = containerColor,
+        )
+        .clickable(
+          interactionSource = interactionSource,
+          indication = null, // Disables the Material ripple for a solid tactile feel
+          onClick = onClick,
+        )
+        .padding(horizontal = 24.dp, vertical = 16.dp),
+    contentAlignment = Alignment.Center,
   ) {
     content(COpsTheme.typography.buttonChunky, contentColor)
   }
@@ -52,7 +52,7 @@ fun ChunkyButton(
 
 @Preview
 @Composable
-fun ChunkyButtonPreview() {
+private fun ChunkyButtonPreview() {
   COpsTheme {
     ChunkyButton(onClick = {}) { style, color ->
       Text(text = "Sign in with Google", style = style, color = color)
