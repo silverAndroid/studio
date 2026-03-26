@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
@@ -30,8 +31,13 @@ import dev.rururu.cops.shared.components.ui.COpsTheme
 import dev.rururu.cops.shared.components.ui.chunkyStyle
 
 @Composable
-fun AuthScreen(onGoogleSignInClick: () -> Unit = {}, onAppleSignInClick: () -> Unit = {}) {
+fun AuthScreen(
+  modifier: Modifier = Modifier,
+  onGoogleSignInClick: () -> Unit = {},
+  onAppleSignInClick: () -> Unit = {},
+) {
   AuthScreenContent(
+    modifier = modifier.safeContentPadding(),
     onGoogleSignInClick = onGoogleSignInClick,
     onAppleSignInClick = onAppleSignInClick,
   )
@@ -44,12 +50,10 @@ fun AuthScreenContent(
   onAppleSignInClick: () -> Unit = {},
 ) {
   Column(
-    modifier.padding(16.dp).fillMaxSize(),
+    modifier.fillMaxSize(),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.SpaceBetween,
   ) {
-    Spacer(Modifier)
-
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
       Box(
         Modifier.chunkyStyle(shadowOffset = 8.dp)
