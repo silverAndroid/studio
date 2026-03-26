@@ -1,16 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ "${FULL_PRE_PUSH_TESTS:-false}" == "true" ]]; then
-  TEST_TASKS=(allTests)
-  echo "Running full pre-push test suite (allTests)..."
-else
-  TEST_TASKS=(testAndroidHostTest)
-  echo "Running fast pre-push checks (all Android host tests across modules)..."
-  echo "Set FULL_PRE_PUSH_TESTS=true to run allTests."
-fi
+echo "Running fast pre-push checks (all Android host tests across modules)..."
 
-if ! ./gradlew "${TEST_TASKS[@]}" --quiet; then
+if ! ./gradlew testAndroidHostTest --quiet; then
   echo ""
   echo "Pre-push tests failed. Please fix failing tests before pushing."
   exit 1
