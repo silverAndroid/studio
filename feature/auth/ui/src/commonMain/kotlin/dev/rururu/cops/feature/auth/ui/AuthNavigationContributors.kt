@@ -10,7 +10,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 
 @ContributesIntoSet(AppScope::class)
-internal object AuthDestinationEntryContributor : DestinationEntryContributor {
+object AuthDestinationEntryContributor : DestinationEntryContributor {
   override fun supports(key: NavKey): Boolean = key == AuthRoute
 
   override fun entryFor(key: NavKey): NavEntry<NavKey> =
@@ -18,7 +18,7 @@ internal object AuthDestinationEntryContributor : DestinationEntryContributor {
 }
 
 @ContributesIntoSet(AppScope::class)
-internal object AuthRouteSerializerContributor : NavKeySerializerContributor {
+object AuthRouteSerializerContributor : NavKeySerializerContributor {
   override fun register(registry: NavKeySerializerRegistry) {
     registry.register(AuthRoute::class, AuthRoute.serializer())
   }

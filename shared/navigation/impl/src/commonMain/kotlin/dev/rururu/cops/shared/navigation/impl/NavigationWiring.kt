@@ -23,7 +23,7 @@ import kotlinx.serialization.modules.polymorphic
 
 @ContributesBinding(AppScope::class)
 @Inject
-internal class DefaultNavHostConfigProvider(
+class DefaultNavHostConfigProvider(
   startRouteProvider: StartRouteProvider,
   private val routeSerializerContributors: Set<NavKeySerializerContributor>,
 ) : NavHostConfigProvider {
@@ -36,9 +36,8 @@ internal class DefaultNavHostConfigProvider(
 
 @ContributesBinding(AppScope::class)
 @Inject
-internal class DefaultDestinationEntryProvider(
-  private val contributors: Set<DestinationEntryContributor>
-) : DestinationEntryProvider {
+class DefaultDestinationEntryProvider(private val contributors: Set<DestinationEntryContributor>) :
+  DestinationEntryProvider {
   override fun entryFor(key: NavKey): NavEntry<NavKey> =
     requireNotNull(contributors.firstOrNull { it.supports(key) }?.entryFor(key)) {
       "Unknown route: $key"
@@ -47,7 +46,7 @@ internal class DefaultDestinationEntryProvider(
 
 @ContributesBinding(AppScope::class)
 @Inject
-internal class DefaultNavigatorFactory : NavigatorFactory {
+class DefaultNavigatorFactory : NavigatorFactory {
   override fun create(backStack: NavBackStack<NavKey>): Navigator = BackStackNavigator(backStack)
 }
 
