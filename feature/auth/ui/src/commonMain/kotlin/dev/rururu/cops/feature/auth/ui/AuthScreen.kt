@@ -30,12 +30,19 @@ import dev.rururu.cops.shared.components.ui.COpsTheme
 import dev.rururu.cops.shared.components.ui.chunkyStyle
 
 @Composable
-fun AuthScreen() {
-  AuthScreenContent()
+fun AuthScreen(onGoogleSignInClick: () -> Unit = {}, onAppleSignInClick: () -> Unit = {}) {
+  AuthScreenContent(
+    onGoogleSignInClick = onGoogleSignInClick,
+    onAppleSignInClick = onAppleSignInClick,
+  )
 }
 
 @Composable
-fun AuthScreenContent(modifier: Modifier = Modifier) {
+fun AuthScreenContent(
+  modifier: Modifier = Modifier,
+  onGoogleSignInClick: () -> Unit = {},
+  onAppleSignInClick: () -> Unit = {},
+) {
   Column(
     modifier.padding(16.dp).fillMaxSize(),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -73,7 +80,7 @@ fun AuthScreenContent(modifier: Modifier = Modifier) {
 
     Column {
       ChunkyButton(
-        onClick = {},
+        onClick = onGoogleSignInClick,
         Modifier.fillMaxWidth(),
         containerColor = COpsTheme.colors.background,
         contentColor = COpsTheme.colors.text,
@@ -86,7 +93,7 @@ fun AuthScreenContent(modifier: Modifier = Modifier) {
       }
       Spacer(Modifier.height(8.dp))
       ChunkyButton(
-        onClick = {},
+        onClick = onAppleSignInClick,
         Modifier.fillMaxWidth(),
         containerColor = COpsTheme.colors.text,
         contentColor = COpsTheme.colors.surface,

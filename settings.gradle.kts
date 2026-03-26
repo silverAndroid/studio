@@ -58,3 +58,5 @@ include(":shared:components:button:ui")
 include(":shared:components:ui")
 
 include(":shared:navigation:api")
+
+include(":shared:navigation:impl")
