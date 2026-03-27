@@ -9,7 +9,6 @@ plugins {
   alias(libs.plugins.composeCompiler)
   alias(libs.plugins.composeMultiplatform)
   alias(libs.plugins.kotlinMultiplatform)
-  alias(libs.plugins.metro)
   alias(libs.plugins.roborazzi)
 }
 
@@ -44,6 +43,8 @@ kotlin {
       implementation(projects.shared)
       implementation(projects.shared.components.button.ui)
       implementation(projects.shared.components.ui)
+      implementation(projects.shared.di.annotations)
+      implementation(projects.shared.di.runtime)
       implementation(projects.shared.navigation.api)
 
       implementation(libs.compose.components.resources)
@@ -53,7 +54,6 @@ kotlin {
       implementation(libs.compose.ui)
       implementation(libs.compose.uiToolingPreview)
 
-      implementation(libs.metro.runtime)
       implementation(libs.navigation3.ui)
     }
     commonTest.dependencies { implementation(libs.kotlin.test) }

@@ -57,6 +57,14 @@ include(":shared:components:button:ui")
 
 include(":shared:components:ui")
 
+include(":shared:di:annotations")
+
+include(":shared:di:compiler")
+
+include(":shared:di:runtime")
+
+include(":shared:di:testing")
+
 include(":shared:navigation:api")
 
 include(":shared:navigation:impl")

@@ -6,7 +6,6 @@ plugins {
   alias(libs.plugins.composeMultiplatform)
   alias(libs.plugins.kotlinMultiplatform)
   alias(libs.plugins.kotlinSerialization)
-  alias(libs.plugins.metro)
 }
 
 kotlin {
@@ -45,6 +44,8 @@ kotlin {
       implementation(projects.feature.auth.ui)
       implementation(projects.shared)
       implementation(projects.shared.components.ui)
+      implementation(projects.shared.di.annotations)
+      implementation(projects.shared.di.runtime)
       implementation(projects.shared.navigation.api)
       implementation(projects.shared.navigation.impl)
 
@@ -56,7 +57,6 @@ kotlin {
 
       implementation(libs.androidx.lifecycle.runtimeCompose)
       implementation(libs.androidx.lifecycle.viewmodelCompose)
-      implementation(libs.metro.runtime)
       implementation(libs.navigation3.ui)
     }
     commonTest.dependencies { implementation(libs.kotlin.test) }

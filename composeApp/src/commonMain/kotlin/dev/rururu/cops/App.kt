@@ -8,11 +8,10 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import dev.rururu.cops.shared.components.ui.COpsTheme
 import dev.rururu.cops.shared.navigation.api.Navigator
-import dev.zacsweers.metro.createGraph
 
 @Composable
 fun App(modifier: Modifier = Modifier) {
-  val graph = remember { createGraph<AppGraph>() }
+  val graph = remember { GeneratedAppGraph.create() }
   val hostConfigProvider = remember { graph.hostConfigProvider }
   val destinationEntryProvider = remember { graph.destinationEntryProvider }
   val navigatorFactory = remember { graph.navigatorFactory }

@@ -4,6 +4,9 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.savedstate.serialization.SavedStateConfiguration
+import dev.rururu.cops.shared.di.annotations.ContributesBinding
+import dev.rururu.cops.shared.di.annotations.Inject
+import dev.rururu.cops.shared.di.runtime.AppRootScope
 import dev.rururu.cops.shared.navigation.api.AppRoute
 import dev.rururu.cops.shared.navigation.api.DestinationEntryContributor
 import dev.rururu.cops.shared.navigation.api.DestinationEntryProvider
@@ -13,15 +16,12 @@ import dev.rururu.cops.shared.navigation.api.NavKeySerializerRegistry
 import dev.rururu.cops.shared.navigation.api.Navigator
 import dev.rururu.cops.shared.navigation.api.NavigatorFactory
 import dev.rururu.cops.shared.navigation.api.StartRouteProvider
-import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesBinding
-import dev.zacsweers.metro.Inject
 import kotlin.reflect.KClass
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 
-@ContributesBinding(AppScope::class)
+@ContributesBinding(AppRootScope::class)
 @Inject
 class DefaultNavHostConfigProvider(
   startRouteProvider: StartRouteProvider,
@@ -34,7 +34,7 @@ class DefaultNavHostConfigProvider(
   }
 }
 
-@ContributesBinding(AppScope::class)
+@ContributesBinding(AppRootScope::class)
 @Inject
 class DefaultDestinationEntryProvider(private val contributors: Set<DestinationEntryContributor>) :
   DestinationEntryProvider {
@@ -44,7 +44,7 @@ class DefaultDestinationEntryProvider(private val contributors: Set<DestinationE
     }
 }
 
-@ContributesBinding(AppScope::class)
+@ContributesBinding(AppRootScope::class)
 @Inject
 class DefaultNavigatorFactory : NavigatorFactory {
   override fun create(backStack: NavBackStack<NavKey>): Navigator = BackStackNavigator(backStack)

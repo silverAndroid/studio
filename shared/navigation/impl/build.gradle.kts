@@ -4,7 +4,6 @@ plugins {
   alias(libs.plugins.androidLibrary)
   alias(libs.plugins.kotlinMultiplatform)
   alias(libs.plugins.kotlinSerialization)
-  alias(libs.plugins.metro)
 }
 
 kotlin {
@@ -25,10 +24,11 @@ kotlin {
 
   sourceSets {
     commonMain.dependencies {
+      implementation(projects.shared.di.annotations)
+      implementation(projects.shared.di.runtime)
       implementation(projects.shared.navigation.api)
 
       implementation(libs.kotlinx.serialization.core)
-      implementation(libs.metro.runtime)
       implementation(libs.navigation3.ui)
     }
     commonTest.dependencies { implementation(libs.kotlin.test) }
