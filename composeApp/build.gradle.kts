@@ -6,6 +6,7 @@ plugins {
   alias(libs.plugins.composeMultiplatform)
   alias(libs.plugins.kotlinMultiplatform)
   alias(libs.plugins.kotlinSerialization)
+  alias(libs.plugins.ksp)
 }
 
 kotlin {
@@ -34,31 +35,42 @@ kotlin {
   }
 
   sourceSets {
-    androidMain.dependencies {
-      implementation(libs.compose.uiToolingPreview)
+    androidMain {
+      dependencies {
+        implementation(libs.compose.uiToolingPreview)
 
-      implementation(libs.androidx.activity.compose)
+        implementation(libs.androidx.activity.compose)
+      }
     }
-    commonMain.dependencies {
-      implementation(projects.feature.auth.impl)
-      implementation(projects.feature.auth.ui)
-      implementation(projects.shared)
-      implementation(projects.shared.components.ui)
-      implementation(projects.shared.di.annotations)
-      implementation(projects.shared.di.runtime)
-      implementation(projects.shared.navigation.api)
-      implementation(projects.shared.navigation.impl)
+    commonMain {
+      kotlin.srcDir(layout.buildDirectory.dir("generated/ksp/metadata/commonMain/kotlin"))
+      dependencies {
+        implementation(projects.feature.auth.impl)
+        implementation(projects.feature.auth.ui)
+        implementation(projects.shared)
+        implementation(projects.shared.components.ui)
+        implementation(projects.shared.di.annotations)
+        implementation(projects.shared.di.runtime)
+        implementation(projects.shared.navigation.api)
+        implementation(projects.shared.navigation.impl)
 
-      implementation(libs.compose.components.resources)
-      implementation(libs.compose.foundation)
-      implementation(libs.compose.runtime)
-      implementation(libs.compose.ui)
-      implementation(libs.compose.uiToolingPreview)
+        implementation(libs.compose.components.resources)
+        implementation(libs.compose.foundation)
+        implementation(libs.compose.runtime)
+        implementation(libs.compose.ui)
+        implementation(libs.compose.uiToolingPreview)
 
-      implementation(libs.androidx.lifecycle.runtimeCompose)
-      implementation(libs.androidx.lifecycle.viewmodelCompose)
-      implementation(libs.navigation3.ui)
+        implementation(libs.androidx.lifecycle.runtimeCompose)
+        implementation(libs.androidx.lifecycle.viewmodelCompose)
+        implementation(libs.navigation3.ui)
+      }
     }
     commonTest.dependencies { implementation(libs.kotlin.test) }
   }
 }
+
+dependencies { add("kspCommonMainMetadata", projects.shared.di.compiler) }
+
+tasks
+  .matching { it.name == "kspAndroidMain" || it.name == "compileAndroidMain" }
+  .configureEach { dependsOn("kspCommonMainKotlinMetadata") }

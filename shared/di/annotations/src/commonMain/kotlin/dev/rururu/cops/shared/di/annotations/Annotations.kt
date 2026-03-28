@@ -45,3 +45,7 @@ annotation class Qualifier
 annotation class Named(val value: String)
 
 @Target(AnnotationTarget.CLASS) @Retention(AnnotationRetention.BINARY) annotation class GraphRoot
+
+@Target(AnnotationTarget.CLASS)
+@Retention(AnnotationRetention.BINARY)
+annotation class GeneratedSetContributionIndex

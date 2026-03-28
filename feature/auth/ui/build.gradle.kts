@@ -9,6 +9,7 @@ plugins {
   alias(libs.plugins.composeCompiler)
   alias(libs.plugins.composeMultiplatform)
   alias(libs.plugins.kotlinMultiplatform)
+  alias(libs.plugins.ksp)
   alias(libs.plugins.roborazzi)
 }
 
@@ -35,26 +36,29 @@ kotlin {
 
   sourceSets {
     androidMain.dependencies { implementation(libs.compose.uiTooling) }
-    commonMain.dependencies {
-      implementation(projects.feature.auth.api)
-      implementation(projects.icons.apple)
-      implementation(projects.icons.google)
-      implementation(projects.icons.importContacts)
-      implementation(projects.shared)
-      implementation(projects.shared.components.button.ui)
-      implementation(projects.shared.components.ui)
-      implementation(projects.shared.di.annotations)
-      implementation(projects.shared.di.runtime)
-      implementation(projects.shared.navigation.api)
+    commonMain {
+      kotlin.srcDir(layout.buildDirectory.dir("generated/ksp/metadata/commonMain/kotlin"))
+      dependencies {
+        implementation(projects.feature.auth.api)
+        implementation(projects.icons.apple)
+        implementation(projects.icons.google)
+        implementation(projects.icons.importContacts)
+        implementation(projects.shared)
+        implementation(projects.shared.components.button.ui)
+        implementation(projects.shared.components.ui)
+        implementation(projects.shared.di.annotations)
+        implementation(projects.shared.di.runtime)
+        implementation(projects.shared.navigation.api)
 
-      implementation(libs.compose.components.resources)
-      implementation(libs.compose.foundation)
-      implementation(libs.compose.material3)
-      implementation(libs.compose.runtime)
-      implementation(libs.compose.ui)
-      implementation(libs.compose.uiToolingPreview)
+        implementation(libs.compose.components.resources)
+        implementation(libs.compose.foundation)
+        implementation(libs.compose.material3)
+        implementation(libs.compose.runtime)
+        implementation(libs.compose.ui)
+        implementation(libs.compose.uiToolingPreview)
 
-      implementation(libs.navigation3.ui)
+        implementation(libs.navigation3.ui)
+      }
     }
     commonTest.dependencies { implementation(libs.kotlin.test) }
 
@@ -71,6 +75,12 @@ kotlin {
     }
   }
 }
+
+dependencies { add("kspCommonMainMetadata", projects.shared.di.compiler) }
+
+tasks
+  .matching { it.name == "compileAndroidMain" }
+  .configureEach { dependsOn("kspCommonMainKotlinMetadata") }
 
 if (enableScreenshots.get()) {
   roborazzi {
