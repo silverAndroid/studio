@@ -1,7 +1,6 @@
 @file:OptIn(ExperimentalRoborazziApi::class)
 
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
-import org.gradle.api.provider.Provider
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 
 plugins {
@@ -27,8 +26,6 @@ kotlin {
 
   iosArm64()
   iosSimulatorArm64()
-
-  jvm()
 
   js { browser() }
 

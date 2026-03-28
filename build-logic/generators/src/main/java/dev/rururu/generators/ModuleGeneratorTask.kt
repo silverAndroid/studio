@@ -414,8 +414,6 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
         |    iosArm64()
         |    iosSimulatorArm64()
         |
-        |    jvm()
-        |
         |    js { browser() }
         |
         |    @OptIn(ExperimentalWasmDsl::class) wasmJs { browser() }

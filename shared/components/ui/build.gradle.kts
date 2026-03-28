@@ -25,8 +25,6 @@ kotlin {
   iosArm64()
   iosSimulatorArm64()
 
-  jvm()
-
   js { browser() }
 
   @OptIn(ExperimentalWasmDsl::class) wasmJs { browser() }
