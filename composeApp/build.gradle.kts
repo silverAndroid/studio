@@ -72,5 +72,10 @@ kotlin {
 dependencies { add("kspCommonMainMetadata", projects.shared.di.compiler) }
 
 tasks
-  .matching { it.name == "kspAndroidMain" || it.name == "compileAndroidMain" }
+  .matching {
+    it.name == "kspAndroidMain" ||
+      it.name.startsWith("compileKotlin") ||
+      it.name == "compileAndroidMain" ||
+      it.name == "compileCommonMainKotlinMetadata"
+  }
   .configureEach { dependsOn("kspCommonMainKotlinMetadata") }
