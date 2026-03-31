@@ -277,7 +277,6 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     val namespace = generateNamespace(moduleRelativePath, moduleType, submodule)
     val moduleName = toTypesafeAccessor(moduleRelativePath)
     val hasApiSubmodule = allSubmodules.contains(SubmoduleType.API)
-    val hasUiSubmodule = allSubmodules.contains(SubmoduleType.UI)
 
     val dependencies =
       buildList {
@@ -285,9 +284,6 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
             (submodule == SubmoduleType.IMPL || submodule == SubmoduleType.UI) && hasApiSubmodule
           ) {
             add("implementation($moduleName.api)")
-          }
-          if (submodule == SubmoduleType.IMPL && hasUiSubmodule) {
-            add("implementation($moduleName.ui)")
           }
           if (submodule == SubmoduleType.UI || moduleType == ModuleType.ICON) {
             add("implementation(libs.compose.runtime)")
