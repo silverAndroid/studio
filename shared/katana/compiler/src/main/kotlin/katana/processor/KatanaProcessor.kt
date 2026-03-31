@@ -1,0 +1,1090 @@
+package katana.processor
+
+import com.google.devtools.ksp.getDeclaredFunctions
+import com.google.devtools.ksp.processing.CodeGenerator
+import com.google.devtools.ksp.processing.Dependencies
+import com.google.devtools.ksp.processing.KSPLogger
+import com.google.devtools.ksp.processing.Resolver
+import com.google.devtools.ksp.processing.SymbolProcessor
+import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
+import com.google.devtools.ksp.processing.SymbolProcessorProvider
+import com.google.devtools.ksp.symbol.ClassKind
+import com.google.devtools.ksp.symbol.KSAnnotated
+import com.google.devtools.ksp.symbol.KSAnnotation
+import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSDeclaration
+import com.google.devtools.ksp.symbol.KSFile
+import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.KSType
+import com.google.devtools.ksp.validate
+import java.io.File
+import java.io.OutputStream
+import kotlin.math.absoluteValue
+
+class KatanaProcessor(
+  private val codeGenerator: CodeGenerator,
+  private val logger: KSPLogger,
+  private val options: Map<String, String>,
+) : SymbolProcessor {
+
+  data class ScreenInfo(
+    val name: String,
+    val packageName: String,
+    val navKeyQualifiedName: String,
+    val navKeySimpleName: String,
+    val viewModelQualifiedName: String,
+    val viewModelSimpleName: String,
+    val isFunction: Boolean,
+  )
+
+  data class SubcomponentDescriptor(
+    val sourceModuleId: String,
+    val sourceMetadata: String,
+    val subcomponentQualifiedName: String,
+    val exportedProviderKeys: List<String>,
+    val exportedViewModelKeys: List<String>,
+    val screens: List<ScreenInfo>,
+  )
+
+  data class AggregatedMetadata(val subcomponents: List<SubcomponentDescriptor>)
+
+  override fun process(resolver: Resolver): List<KSAnnotated> {
+    val modules =
+      resolver
+        .getSymbolsWithAnnotation("katana.Module")
+        .filterIsInstance<KSClassDeclaration>()
+        .filter { it.validate() }
+        .toList()
+
+    val injectedClasses =
+      resolver
+        .getSymbolsWithAnnotation("katana.Inject")
+        .filterIsInstance<KSClassDeclaration>()
+        .filter { it.validate() }
+        .toList()
+
+    val viewModels =
+      resolver
+        .getSymbolsWithAnnotation("katana.KatanaViewModel")
+        .filterIsInstance<KSClassDeclaration>()
+        .filter { it.validate() }
+        .toList()
+
+    val screens =
+      resolver.getSymbolsWithAnnotation("katana.Screen").filter { it.validate() }.toList()
+
+    val katanaApps =
+      resolver.getSymbolsWithAnnotation("katana.KatanaApp").filter { it.validate() }.toList()
+
+    val reportError = { message: String ->
+      logger.error(message)
+      throw KatanaProcessorException(message)
+    }
+
+    val sourceModuleId = inferSourceModuleId(resolver)
+    val localScreens = validateAndCollectScreens(screens, viewModels)
+
+    val localProviderKeys = getProvidedTypes(modules)
+    validateGraph(injectedClasses, viewModels, localProviderKeys, localScreens)
+
+    val localDescriptor =
+      if (
+        modules.isNotEmpty() ||
+          injectedClasses.isNotEmpty() ||
+          viewModels.isNotEmpty() ||
+          localScreens.isNotEmpty()
+      ) {
+        val subcomponentFqcn =
+          generateFeatureSubcomponent(
+            sourceModuleId = sourceModuleId,
+            modules = modules,
+            injectedClasses = injectedClasses,
+            viewModels = viewModels,
+            screens = localScreens,
+          )
+        SubcomponentDescriptor(
+          sourceModuleId = sourceModuleId,
+          sourceMetadata = "local",
+          subcomponentQualifiedName = subcomponentFqcn,
+          exportedProviderKeys =
+            (localProviderKeys + injectedClasses.mapNotNull { it.qualifiedName?.asString() })
+              .distinct()
+              .sorted(),
+          exportedViewModelKeys =
+            viewModels.mapNotNull { it.qualifiedName?.asString() }.distinct().sorted(),
+          screens = localScreens,
+        )
+      } else {
+        null
+      }
+
+    if (localDescriptor != null) {
+      generateMetadata(localDescriptor)
+    }
+
+    if (katanaApps.isNotEmpty()) {
+      val aggregated = getAggregatedMetadata(resolver, reportError)
+      val descriptors =
+        (aggregated.subcomponents + listOfNotNull(localDescriptor))
+          .distinctBy { it.subcomponentQualifiedName }
+          .sortedBy { "${it.sourceModuleId}:${it.subcomponentQualifiedName}" }
+
+      validateDescriptorConflicts(descriptors, reportError)
+
+      val sourceFiles =
+        (modules + injectedClasses + viewModels + katanaApps.filterIsInstance<KSDeclaration>())
+          .mapNotNull { it.containingFile }
+          .distinct()
+
+      generateRootComponent(descriptors, katanaApps, sourceFiles)
+    }
+
+    return emptyList()
+  }
+
+  private fun inferSourceModuleId(resolver: Resolver): String {
+    val explicit = options["katana.module.id"]?.trim().orEmpty()
+    if (explicit.isNotEmpty()) return explicit
+
+    val samplePath = resolver.getAllFiles().firstOrNull()?.filePath.orEmpty()
+    if (samplePath.isBlank()) return "unknown-module"
+
+    val srcIndex = samplePath.indexOf("/src/")
+    if (srcIndex > 0) {
+      return samplePath.substring(0, srcIndex).substringAfterLast('/')
+    }
+    return samplePath.substringAfterLast('/').substringBefore('.')
+  }
+
+  private fun validateDescriptorConflicts(
+    descriptors: List<SubcomponentDescriptor>,
+    onAggregationError: (String) -> Unit,
+  ) {
+    val bySubcomponent = mutableMapOf<String, String>()
+    val byProvider = mutableMapOf<String, String>()
+    val byViewModel = mutableMapOf<String, String>()
+    val byScreen = mutableMapOf<String, String>()
+    val byNavKey = mutableMapOf<String, String>()
+
+    descriptors.forEach { descriptor ->
+      val owner = "${descriptor.sourceModuleId} (${descriptor.subcomponentQualifiedName})"
+
+      bySubcomponent[descriptor.subcomponentQualifiedName]?.let { existing ->
+        onAggregationError(
+          "[Katana] Duplicate generated subcomponent '${descriptor.subcomponentQualifiedName}' across modules: $existing vs $owner."
+        )
+      } ?: run { bySubcomponent[descriptor.subcomponentQualifiedName] = owner }
+
+      descriptor.exportedProviderKeys.sorted().forEach { key ->
+        byProvider[key]?.let { existing ->
+          onAggregationError(
+            "[Katana] Duplicate exported provider key '$key' across subcomponents: $existing vs $owner. Qualify or namespace this provider."
+          )
+        } ?: run { byProvider[key] = owner }
+      }
+
+      descriptor.exportedViewModelKeys.sorted().forEach { key ->
+        byViewModel[key]?.let { existing ->
+          onAggregationError(
+            "[Katana] Duplicate exported viewmodel key '$key' across subcomponents: $existing vs $owner. Keep each ViewModel key unique."
+          )
+        } ?: run { byViewModel[key] = owner }
+      }
+
+      descriptor.screens
+        .sortedBy { "${it.packageName}.${it.name}" }
+        .forEach { screen ->
+          val screenKey = "${screen.packageName}.${screen.name}"
+          byScreen[screenKey]?.let { existing ->
+            onAggregationError(
+              "[Katana] Duplicate exported screen '$screenKey' across subcomponents: $existing vs $owner. Each screen must be exported once."
+            )
+          } ?: run { byScreen[screenKey] = owner }
+
+          byNavKey[screen.navKeyQualifiedName]?.let { existing ->
+            onAggregationError(
+              "[Katana] Duplicate nav key registration '${screen.navKeyQualifiedName}' across subcomponents: $existing vs $owner. Keep nav keys uniquely owned."
+            )
+          } ?: run { byNavKey[screen.navKeyQualifiedName] = owner }
+        }
+    }
+  }
+
+  private fun getProvidedTypes(modules: List<KSClassDeclaration>): Set<String> {
+    val keys = linkedSetOf<String>()
+    modules.forEach { module ->
+      module.getDeclaredFunctions().forEach { function ->
+        if (function.getAnnotationsByType("katana.Provides").any()) {
+          val resolved = function.returnType?.resolve()
+          val returnType = resolved?.declaration?.qualifiedName?.asString()
+          if (resolved == null || resolved.isError || returnType == null) {
+            val message =
+              "[Katana] Unresolved @Provides return type for '${module.qualifiedName?.asString()}.${function.simpleName.asString()}'."
+            logger.error(message, function)
+            throw KatanaProcessorException(message)
+          }
+          keys.add(returnType)
+        }
+      }
+    }
+    return keys
+  }
+
+  private fun validateGraph(
+    injectedClasses: List<KSClassDeclaration>,
+    viewModels: List<KSClassDeclaration>,
+    providedTypes: Set<String>,
+    screenInfos: List<ScreenInfo>,
+  ) {
+    val localInjectables =
+      (injectedClasses + viewModels).mapNotNull { it.qualifiedName?.asString() }.toSet()
+
+    injectedClasses.forEach {
+      validateConstructor(it, providedTypes, screenInfos, localInjectables)
+    }
+
+    viewModels.forEach { vm ->
+      val superTypes = vm.superTypes.map { it.resolve().declaration.qualifiedName?.asString() }
+      if (
+        !superTypes.contains("androidx.lifecycle.ViewModel") &&
+          !superTypes.contains("org.jetbrains.androidx.lifecycle.ViewModel")
+      ) {
+        val message =
+          "@KatanaViewModel annotated class '${vm.qualifiedName?.asString()}' must inherit from 'androidx.lifecycle.ViewModel'"
+        logger.error(message, vm)
+        throw KatanaProcessorException(message)
+      }
+
+      val hasInjectConstructor =
+        vm.primaryConstructor?.getAnnotationsByType("katana.Inject")?.any() ?: false
+      if (!hasInjectConstructor) {
+        val message =
+          "@KatanaViewModel annotated class '${vm.qualifiedName?.asString()}' must have an @Inject constructor"
+        logger.error(message, vm)
+        throw KatanaProcessorException(message)
+      }
+
+      validateConstructor(vm, providedTypes, screenInfos, localInjectables)
+    }
+  }
+
+  private fun validateAndCollectScreens(
+    screens: List<KSAnnotated>,
+    viewModels: List<KSClassDeclaration>,
+  ): List<ScreenInfo> {
+    val infos = mutableListOf<ScreenInfo>()
+    screens.forEach { screen ->
+      val screenAnnotation = screen.annotations.first { it.shortName.asString() == "Screen" }
+
+      val navKeyType =
+        screenAnnotation.arguments.first { it.name?.asString() == "navKey" }.value as KSType
+      val navKeyQualifiedName = navKeyType.declaration.qualifiedName?.asString() ?: ""
+      val navKeySimpleName = navKeyType.declaration.simpleName.asString()
+
+      val explicitVm =
+        screenAnnotation.arguments.firstOrNull { it.name?.asString() == "viewModel" }?.value
+          as? KSType
+      val explicitVmName = explicitVm?.declaration?.qualifiedName?.asString()
+
+      val screenName =
+        when (screen) {
+          is KSClassDeclaration -> screen.simpleName.asString()
+          is KSFunctionDeclaration -> screen.simpleName.asString()
+          else -> "Unknown"
+        }
+
+      val screenPackage =
+        when (screen) {
+          is KSClassDeclaration -> screen.packageName.asString()
+          is KSFunctionDeclaration -> screen.packageName.asString()
+          else -> ""
+        }
+
+      val candidates = mutableListOf<KSClassDeclaration>()
+      if (explicitVmName != null && explicitVmName != "kotlin.Any") {
+        val found = viewModels.find { it.qualifiedName?.asString() == explicitVmName }
+        if (found != null) {
+          candidates += found
+        } else {
+          val message =
+            "Explicitly provided ViewModel '$explicitVmName' for @Screen '$screenName' is not a local @KatanaViewModel."
+          logger.error(message, screen)
+          throw KatanaProcessorException(message)
+        }
+      } else {
+        val byName = viewModels.find { it.simpleName.asString() == "${screenName}ViewModel" }
+        if (byName != null) {
+          candidates += byName
+        } else {
+          candidates += viewModels.filter { it.packageName.asString() == screenPackage }
+        }
+      }
+
+      val unique = candidates.distinct()
+      when {
+        unique.size > 1 -> {
+          val message =
+            "ViewModel ambiguity for @Screen '$screenName' in package '$screenPackage': ${unique.map { it.simpleName.asString() }.joinToString(", ")}. Use @Screen(viewModel = ...)."
+          logger.error(message, screen)
+          throw KatanaProcessorException(message)
+        }
+
+        unique.isEmpty() -> {
+          val message =
+            "No @KatanaViewModel found for @Screen '$screenName' in package '$screenPackage'."
+          logger.error(message, screen)
+          throw KatanaProcessorException(message)
+        }
+
+        else -> {
+          val vm = unique.first()
+          infos +=
+            ScreenInfo(
+              name = screenName,
+              packageName = screenPackage,
+              navKeyQualifiedName = navKeyQualifiedName,
+              navKeySimpleName = navKeySimpleName,
+              viewModelQualifiedName = vm.qualifiedName?.asString() ?: "",
+              viewModelSimpleName = vm.simpleName.asString(),
+              isFunction = screen is KSFunctionDeclaration,
+            )
+        }
+      }
+    }
+    return infos
+  }
+
+  private fun validateConstructor(
+    ksClass: KSClassDeclaration,
+    providedTypes: Set<String>,
+    screenInfos: List<ScreenInfo>,
+    localInjectables: Set<String>,
+  ) {
+    ksClass.primaryConstructor?.parameters?.forEach { param ->
+      val paramType = param.type.resolve()
+      if (paramType.isError) {
+        val message =
+          "[Katana] Unresolved constructor dependency type '${param.type}' in '${ksClass.qualifiedName?.asString()}'."
+        logger.error(message, param)
+        throw KatanaProcessorException(message)
+      }
+      val qualified = paramType.declaration.qualifiedName?.asString()
+      val isNavKey =
+        screenInfos.any {
+          it.viewModelQualifiedName == ksClass.qualifiedName?.asString() &&
+            it.navKeyQualifiedName == qualified
+        }
+      if (
+        qualified != null &&
+          !providedTypes.contains(qualified) &&
+          !localInjectables.contains(qualified) &&
+          !isNavKey
+      ) {
+        val message = buildString {
+          append("\n[Katana] Dependency injection error!\n")
+          append("----------------------------------------------------------------\n")
+          append("Type '$qualified' is required by '${ksClass.qualifiedName?.asString()}'\n")
+          append(
+            "but it is not provided by local @Module/@Inject bindings in this feature subcomponent.\n\n"
+          )
+          append("Fix options:\n")
+          append("1. Add an @Inject class for '$qualified' in this module.\n")
+          append("2. Add a @Provides method for '$qualified' in a local @Module.\n")
+          append("----------------------------------------------------------------\n")
+        }
+        logger.error(message, ksClass)
+        throw KatanaProcessorException(message)
+      }
+    }
+  }
+
+  private fun generateFeatureSubcomponent(
+    sourceModuleId: String,
+    modules: List<KSClassDeclaration>,
+    injectedClasses: List<KSClassDeclaration>,
+    viewModels: List<KSClassDeclaration>,
+    screens: List<ScreenInfo>,
+  ): String {
+    val packageName = "katana.generated"
+    val className = "KatanaSubcomponent_${sourceModuleId.hashCode().absoluteValue.toString(16)}"
+
+    val file: OutputStream =
+      try {
+        codeGenerator.createNewFile(
+          dependencies =
+            Dependencies(
+              false,
+              *(modules + injectedClasses + viewModels)
+                .mapNotNull { it.containingFile }
+                .toTypedArray(),
+            ),
+          packageName = packageName,
+          fileName = className,
+        )
+      } catch (_: Exception) {
+        return "$packageName.$className"
+      }
+
+    val injectableByFqcn =
+      (injectedClasses + viewModels)
+        .mapNotNull { decl -> decl.qualifiedName?.asString()?.let { it to decl } }
+        .toMap()
+
+    val providerByReturnType =
+      linkedMapOf<String, Pair<KSClassDeclaration, KSFunctionDeclaration>>()
+    modules.forEach { module ->
+      module.getDeclaredFunctions().forEach { fn ->
+        if (fn.getAnnotationsByType("katana.Provides").any()) {
+          val returnType = fn.returnType?.resolve()?.declaration?.qualifiedName?.asString()
+          if (returnType != null) {
+            providerByReturnType[returnType] = module to fn
+          }
+        }
+      }
+    }
+
+    file.use { outputStream ->
+      val writer = outputStream.bufferedWriter()
+      writer.write("package $packageName\n\n")
+      writer.write(
+        """
+        import androidx.lifecycle.ViewModel
+        import androidx.lifecycle.ViewModelProvider
+        import androidx.lifecycle.viewmodel.CreationExtras
+        import androidx.navigation3.runtime.EntryProviderScope
+        import androidx.navigation3.runtime.NavKey
+        import katana.KatanaComponent
+        import katana.KatanaCreationExtras
+        import katana.KatanaSubcomponent
+        import katana.katanaViewModel
+        import kotlinx.serialization.modules.PolymorphicModuleBuilder
+        import kotlinx.serialization.serializer
+        import kotlin.reflect.KClass
+        """
+          .trimIndent()
+      )
+      writer.write("\n")
+
+      (modules + injectedClasses + viewModels).forEach { decl ->
+        writer.write("import ${decl.qualifiedName?.asString()}\n")
+      }
+      screens.forEach { screen ->
+        writer.write("import ${screen.packageName}.${screen.name}\n")
+        writer.write("import ${screen.navKeyQualifiedName}\n")
+      }
+      writer.write("\n")
+
+      writer.write("class $className : KatanaSubcomponent {\n")
+      writer.write("    override val sourceModuleId: String = \"$sourceModuleId\"\n\n")
+
+      modules.forEach { module ->
+        val moduleName = module.simpleName.asString()
+        val varName = moduleName.replaceFirstChar { it.lowercase() }
+        val initializer = if (module.classKind == ClassKind.OBJECT) moduleName else "$moduleName()"
+        writer.write("    private val $varName = $initializer\n")
+      }
+      if (modules.isNotEmpty()) writer.write("\n")
+
+      modules.forEach { module ->
+        val moduleName = module.simpleName.asString()
+        val varName = moduleName.replaceFirstChar { it.lowercase() }
+        module.getDeclaredFunctions().forEach { fn ->
+          if (fn.getAnnotationsByType("katana.Provides").any()) {
+            val fnName = fn.simpleName.asString()
+            val returnType = fn.returnType?.resolve()?.declaration?.qualifiedName?.asString()
+            if (returnType != null) {
+              writer.write(
+                "    private fun $fnName(extras: CreationExtras): $returnType = $varName.$fnName()\n"
+              )
+            }
+          }
+        }
+      }
+      if (modules.isNotEmpty()) writer.write("\n")
+
+      (injectedClasses + viewModels).forEach { klass ->
+        val fnName = "provide${klass.simpleName.asString()}"
+        val simpleName = klass.simpleName.asString()
+        val params =
+          klass.primaryConstructor?.parameters?.joinToString(", ") { param ->
+            val resolved = param.type.resolve()
+            val paramFqcn = resolved.declaration.qualifiedName?.asString()
+            val paramSimple = resolved.declaration.simpleName.asString()
+            val navForVm =
+              screens.find { it.viewModelQualifiedName == klass.qualifiedName?.asString() }
+            when {
+              navForVm != null && paramFqcn == navForVm.navKeyQualifiedName ->
+                "extras.get(KatanaCreationExtras.NAV_KEY) as $paramSimple"
+
+              paramFqcn != null && providerByReturnType.containsKey(paramFqcn) -> {
+                val providerFn =
+                  providerByReturnType.getValue(paramFqcn).second.simpleName.asString()
+                "$providerFn(extras)"
+              }
+
+              paramFqcn != null && injectableByFqcn.containsKey(paramFqcn) ->
+                "provide$paramSimple(extras)"
+
+              else -> {
+                val message =
+                  "[Katana] Unable to generate provider for '${klass.qualifiedName?.asString()}', missing local binding for '${paramFqcn ?: param.type}'."
+                logger.error(message, klass)
+                throw KatanaProcessorException(message)
+              }
+            }
+          } ?: ""
+        writer.write(
+          "    private fun $fnName(extras: CreationExtras): $simpleName = $simpleName($params)\n"
+        )
+      }
+
+      val providerKeys =
+        (providerByReturnType.keys + injectedClasses.mapNotNull { it.qualifiedName?.asString() })
+          .distinct()
+          .sorted()
+      val viewModelKeys = viewModels.mapNotNull { it.qualifiedName?.asString() }.distinct().sorted()
+
+      writer.write("\n")
+      writer.write(
+        "    override fun canProvide(typeKey: String): Boolean = typeKey in EXPORTED_PROVIDER_KEYS\n"
+      )
+      writer.write("\n")
+      writer.write(
+        "    override fun provide(typeKey: String, extras: CreationExtras): Any = when (typeKey) {\n"
+      )
+      providerByReturnType.forEach { (key, value) ->
+        writer.write("        \"$key\" -> ${value.second.simpleName.asString()}(extras)\n")
+      }
+      injectedClasses.forEach { injected ->
+        val key = injected.qualifiedName?.asString() ?: return@forEach
+        writer.write("        \"$key\" -> provide${injected.simpleName.asString()}(extras)\n")
+      }
+      writer.write(
+        "        else -> error(\"Unknown provider key: ${'$'}{typeKey} in subcomponent $className\")\n"
+      )
+      writer.write("    }\n\n")
+
+      writer.write(
+        "    override fun canCreateViewModel(modelClassName: String): Boolean = modelClassName in EXPORTED_VIEWMODEL_KEYS\n\n"
+      )
+      writer.write(
+        "    override fun getFactory(modelClassName: String, extras: CreationExtras): ViewModelProvider.Factory? = when (modelClassName) {\n"
+      )
+      viewModels.forEach { vm ->
+        val key = vm.qualifiedName?.asString() ?: return@forEach
+        val simple = vm.simpleName.asString()
+        writer.write("        \"$key\" -> object : ViewModelProvider.Factory {\n")
+        writer.write("            @Suppress(\"UNCHECKED_CAST\")\n")
+        writer.write(
+          "            override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T {\n"
+        )
+        writer.write("                return provide$simple(extras) as T\n")
+        writer.write("            }\n")
+        writer.write("        }\n")
+      }
+      writer.write("        else -> null\n")
+      writer.write("    }\n\n")
+
+      writer.write(
+        "    override fun registerEntries(scope: EntryProviderScope<NavKey>, component: KatanaComponent) {\n"
+      )
+      screens.forEach { screen ->
+        writer.write("        scope.entry<${screen.navKeySimpleName}> { navKey ->\n")
+        writer.write(
+          "            val viewModel = katanaViewModel(${screen.viewModelSimpleName}::class, component, navKey)\n"
+        )
+        writer.write("            ${screen.name}(viewModel = viewModel)\n")
+        writer.write("        }\n")
+      }
+      writer.write("    }\n\n")
+
+      writer.write(
+        "    override fun registerNavKeySubclasses(builder: PolymorphicModuleBuilder<NavKey>) {\n"
+      )
+      screens
+        .map { it.navKeySimpleName to it.navKeyQualifiedName }
+        .distinctBy { it.second }
+        .forEach { (simpleName, _) ->
+          writer.write("        builder.subclass($simpleName::class, $simpleName.serializer())\n")
+        }
+      writer.write("    }\n\n")
+
+      writer.write("    companion object {\n")
+      writer.write("        private val EXPORTED_PROVIDER_KEYS: Set<String> = setOf(\n")
+      providerKeys.forEachIndexed { index, key ->
+        writer.write("            \"$key\"")
+        if (index < providerKeys.lastIndex) writer.write(",")
+        writer.write("\n")
+      }
+      writer.write("        )\n")
+      writer.write("\n")
+      writer.write("        private val EXPORTED_VIEWMODEL_KEYS: Set<String> = setOf(\n")
+      viewModelKeys.forEachIndexed { index, key ->
+        writer.write("            \"$key\"")
+        if (index < viewModelKeys.lastIndex) writer.write(",")
+        writer.write("\n")
+      }
+      writer.write("        )\n")
+      writer.write("    }\n")
+      writer.write("}\n")
+      writer.flush()
+    }
+
+    return "$packageName.$className"
+  }
+
+  private fun generateRootComponent(
+    descriptors: List<SubcomponentDescriptor>,
+    katanaApps: List<KSAnnotated>,
+    sourceFiles: List<KSFile>,
+  ) {
+    val packageName = "katana.generated"
+    val className = "KatanaComponent"
+
+    val file: OutputStream =
+      try {
+        codeGenerator.createNewFile(
+          dependencies = Dependencies(false, *sourceFiles.toTypedArray()),
+          packageName = packageName,
+          fileName = className,
+        )
+      } catch (_: Exception) {
+        return
+      }
+
+    file.use { outputStream ->
+      val writer = outputStream.bufferedWriter()
+      writer.write("package $packageName\n\n")
+      writer.write(
+        """
+        import androidx.compose.runtime.Composable
+        import androidx.compose.runtime.remember
+        import androidx.lifecycle.ViewModel
+        import androidx.lifecycle.ViewModelProvider
+        import androidx.lifecycle.viewmodel.CreationExtras
+        import androidx.navigation3.runtime.EntryProviderScope
+        import androidx.navigation3.runtime.NavKey
+        import androidx.navigation3.runtime.rememberNavBackStack
+        import androidx.navigation3.ui.NavDisplay
+        import androidx.navigation3.runtime.entryProvider
+        import androidx.savedstate.serialization.SavedStateConfiguration
+        import katana.KatanaSubcomponent
+        import katana.ViewModelFactoryProvider
+        import kotlinx.serialization.modules.SerializersModule
+        import kotlinx.serialization.modules.polymorphic
+        import kotlin.reflect.KClass
+        """
+          .trimIndent()
+      )
+      writer.write("\n")
+
+      descriptors
+        .map { it.subcomponentQualifiedName }
+        .distinct()
+        .forEach { fqcn -> writer.write("import $fqcn\n") }
+      writer.write("\n")
+
+      writer.write("class $className : katana.KatanaComponent, ViewModelFactoryProvider {\n")
+      writer.write("    internal val subcomponents: List<KatanaSubcomponent> = listOf(\n")
+      descriptors.forEachIndexed { index, descriptor ->
+        val simple = descriptor.subcomponentQualifiedName.substringAfterLast('.')
+        writer.write("        $simple()")
+        if (index < descriptors.lastIndex) writer.write(",")
+        writer.write("\n")
+      }
+      writer.write("    )\n\n")
+
+      writer.write("    fun registerEntries(scope: EntryProviderScope<NavKey>) {\n")
+      writer.write("        subcomponents.forEach { it.registerEntries(scope, this) }\n")
+      writer.write("    }\n\n")
+
+      writer.write("    @Suppress(\"UNCHECKED_CAST\")\n")
+      writer.write("    override fun <T : Any> inject(clazz: KClass<T>): T {\n")
+      writer.write(
+        "        val key = clazz.qualifiedName ?: error(\"Cannot inject unnamed class: ${'$'}{clazz}\")\n"
+      )
+      writer.write("        val owner = subcomponents.firstOrNull { it.canProvide(key) }\n")
+      writer.write("            ?: error(\"Unknown dependency class: ${'$'}{key}\")\n")
+      writer.write("        return owner.provide(key, CreationExtras.Empty) as T\n")
+      writer.write("    }\n\n")
+
+      writer.write(
+        "    override fun <T : ViewModel> getFactory(modelClass: KClass<T>, extras: CreationExtras): ViewModelProvider.Factory {\n"
+      )
+      writer.write(
+        "        val key = modelClass.qualifiedName ?: error(\"Cannot create unnamed ViewModel: ${'$'}{modelClass}\")\n"
+      )
+      writer.write("        val owner = subcomponents.firstOrNull { it.canCreateViewModel(key) }\n")
+      writer.write("            ?: error(\"Unknown ViewModel class: ${'$'}{key}\")\n")
+      writer.write("        return owner.getFactory(key, extras)\n")
+      writer.write(
+        "            ?: error(\"No factory returned for ViewModel class: ${'$'}{key}\")\n"
+      )
+      writer.write("    }\n")
+      writer.write("}\n\n")
+
+      writer.write(
+        "fun EntryProviderScope<NavKey>.getKatanaEntryProvider(component: katana.KatanaComponent) {\n"
+      )
+      writer.write("    val katanaComponent = component as $className\n")
+      writer.write("    katanaComponent.registerEntries(this)\n")
+      writer.write("}\n\n")
+
+      writer.write(
+        "fun getKatanaSavedStateConfiguration(component: $className): SavedStateConfiguration {\n"
+      )
+      writer.write("    return SavedStateConfiguration {\n")
+      writer.write("        serializersModule = SerializersModule {\n")
+      writer.write("            polymorphic(NavKey::class) {\n")
+      writer.write(
+        "                component.subcomponents.forEach { it.registerNavKeySubclasses(this) }\n"
+      )
+      writer.write("            }\n")
+      writer.write("        }\n")
+      writer.write("    }\n")
+      writer.write("}\n\n")
+
+      katanaApps.filterIsInstance<KSFunctionDeclaration>().forEach { appFunction ->
+        val appName = appFunction.simpleName.asString()
+        val appPackage = appFunction.packageName.asString()
+        val signature = resolveKatanaAppSignature(appFunction)
+        if (signature == KatanaAppSignature.INVALID) return@forEach
+
+        writer.write("@Composable\n")
+        writer.write("fun Katana_$appName(vararg initialBackStack: NavKey) {\n")
+        writer.write("    val component = remember { $className() }\n")
+        writer.write(
+          "    val config = remember(component) { getKatanaSavedStateConfiguration(component) }\n"
+        )
+        writer.write("    val backStack = rememberNavBackStack(config, *initialBackStack)\n")
+        writer.write("    component.Provide {\n")
+
+        when (signature) {
+          KatanaAppSignature.NO_ARGS -> {
+            writer.write("        NavDisplay(\n")
+            writer.write("            backStack = backStack,\n")
+            writer.write(
+              "            onBack = { if (backStack.size > 1) backStack.removeLast() },\n"
+            )
+            writer.write(
+              "            entryProvider = entryProvider { getKatanaEntryProvider(component) }\n"
+            )
+            writer.write("        )\n")
+            writer.write("        $appPackage.$appName()\n")
+          }
+
+          KatanaAppSignature.CONTENT_LAMBDA -> {
+            writer.write("        $appPackage.$appName {\n")
+            writer.write("            NavDisplay(\n")
+            writer.write("                backStack = backStack,\n")
+            writer.write(
+              "                onBack = { if (backStack.size > 1) backStack.removeLast() },\n"
+            )
+            writer.write(
+              "                entryProvider = entryProvider { getKatanaEntryProvider(component) }\n"
+            )
+            writer.write("            )\n")
+            writer.write("        }\n")
+          }
+
+          KatanaAppSignature.INVALID -> Unit
+        }
+
+        writer.write("    }\n")
+        writer.write("}\n\n")
+      }
+
+      writer.flush()
+    }
+  }
+
+  private enum class KatanaAppSignature {
+    NO_ARGS,
+    CONTENT_LAMBDA,
+    INVALID,
+  }
+
+  private fun resolveKatanaAppSignature(appFunction: KSFunctionDeclaration): KatanaAppSignature {
+    val parameters = appFunction.parameters
+    if (parameters.isEmpty()) {
+      return KatanaAppSignature.NO_ARGS
+    }
+
+    val firstParam = parameters.singleOrNull()
+    if (firstParam != null && firstParam.name?.asString() == "content") {
+      val type = firstParam.type.resolve()
+      val declarationQualifiedName = type.declaration.qualifiedName?.asString()
+      if (declarationQualifiedName == "kotlin.Function0") {
+        val returnTypeQualifiedName =
+          type.arguments.firstOrNull()?.type?.resolve()?.declaration?.qualifiedName?.asString()
+        if (returnTypeQualifiedName == "kotlin.Unit") {
+          return KatanaAppSignature.CONTENT_LAMBDA
+        }
+      }
+    }
+
+    val message =
+      "@KatanaApp function '${appFunction.qualifiedName?.asString()}' must have either no parameters or exactly one parameter named 'content' with type '@Composable () -> Unit'."
+    logger.error(message, appFunction)
+    throw KatanaProcessorException(message)
+  }
+
+  private fun getAggregatedMetadata(
+    resolver: Resolver,
+    onAggregationError: (String) -> Unit,
+  ): AggregatedMetadata {
+    val descriptors = mutableListOf<SubcomponentDescriptor>()
+
+    val manualPaths =
+      options["katana.metadata.paths"]?.split(";")?.map { it.trim() }?.filter { it.isNotEmpty() }
+        ?: emptyList()
+
+    val manualFiles =
+      manualPaths.mapNotNull { path ->
+        val file = File(path)
+        if (!file.exists()) {
+          logger.warn("[Katana] Skipping missing metadata path: $path")
+          null
+        } else {
+          file
+        }
+      }
+
+    val discoveredFiles = discoverConventionalMetadataFiles(resolver)
+
+    val classLoaders =
+      listOfNotNull(Thread.currentThread().contextClassLoader, this.javaClass.classLoader)
+        .distinct()
+
+    val classpathResources =
+      classLoaders
+        .flatMap { classLoader ->
+          listOf("META-INF/katana/metadata.json", "katana/metadata.json").flatMap { path ->
+            classLoader.getResources(path).asSequence().toList()
+          }
+        }
+        .distinct()
+
+    val fileSources =
+      (manualFiles + discoveredFiles).distinctBy { it.absolutePath }.map { it.toURI().toURL() }
+
+    val resources = classpathResources + fileSources
+
+    resources.forEach { url ->
+      val source = url.toString()
+      val content = url.readText()
+      val itemRegex =
+        Regex(
+          "\\{\\s*\"sourceModuleId\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"sourceMetadata\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"subcomponentQualifiedName\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"exportedProviderKeys\"\\s*:\\s*\\[(.*?)]\\s*,\\s*\"exportedViewModelKeys\"\\s*:\\s*\\[(.*?)]\\s*,\\s*\"screens\"\\s*:\\s*\\[(.*?)]\\s*,\\s*\"capabilities\"\\s*:\\s*\\{.*?}\\s*\\}",
+          RegexOption.DOT_MATCHES_ALL,
+        )
+
+      itemRegex.findAll(content).forEach { match ->
+        val sourceModuleId = match.groupValues[1]
+        val sourceMetadata = match.groupValues[2].ifBlank { source }
+        val subcomponent = match.groupValues[3]
+        val providerKeys = parseQuotedArray(match.groupValues[4])
+        val viewModelKeys = parseQuotedArray(match.groupValues[5])
+        val screens = parseScreens(match.groupValues[6])
+
+        val descriptor =
+          SubcomponentDescriptor(
+            sourceModuleId = sourceModuleId,
+            sourceMetadata = sourceMetadata,
+            subcomponentQualifiedName = subcomponent,
+            exportedProviderKeys = providerKeys,
+            exportedViewModelKeys = viewModelKeys,
+            screens = screens,
+          )
+
+        val existing =
+          descriptors.find { it.subcomponentQualifiedName == descriptor.subcomponentQualifiedName }
+        if (existing != null) {
+          onAggregationError(
+            "[Katana] Duplicate subcomponent descriptor '${descriptor.subcomponentQualifiedName}' from '${existing.sourceMetadata}' and '${descriptor.sourceMetadata}'."
+          )
+        } else {
+          descriptors += descriptor
+        }
+      }
+    }
+
+    return AggregatedMetadata(subcomponents = descriptors)
+  }
+
+  private fun discoverConventionalMetadataFiles(resolver: Resolver): List<File> {
+    val roots = linkedSetOf<File>()
+
+    val firstPath = resolver.getAllFiles().firstOrNull()?.filePath.orEmpty()
+    if (firstPath.isNotBlank()) {
+      val marker = "/src/"
+      val idx = firstPath.indexOf(marker)
+      if (idx > 0) {
+        val moduleDir = File(firstPath.substring(0, idx))
+        val projectRoot = moduleDir.parentFile
+        if (projectRoot != null) roots += projectRoot
+      }
+    }
+
+    options["ksp.projectBaseDir"]?.let { roots += File(it) }
+    options["projectDir"]?.let { roots += File(it) }
+    options["user.dir"]?.let { roots += File(it) }
+    System.getProperty("user.dir")?.let { roots += File(it) }
+
+    val result = linkedSetOf<File>()
+    roots
+      .filter { it.exists() && it.isDirectory }
+      .forEach { root ->
+        root
+          .walkTopDown()
+          .onEnter { dir ->
+            val name = dir.name
+            name != ".gradle" && name != "build-logic" && name != ".git" && name != "build"
+          }
+          .maxDepth(4)
+          .filter { moduleDir ->
+            moduleDir.isDirectory && moduleDir.resolve("build/generated/ksp").exists()
+          }
+          .forEach { moduleDir ->
+            val candidates =
+              listOf(
+                moduleDir.resolve(
+                  "build/generated/ksp/metadata/commonMain/resources/katana/metadata.json"
+                ),
+                moduleDir.resolve(
+                  "build/generated/ksp/android/androidMain/resources/katana/metadata.json"
+                ),
+                moduleDir.resolve("build/generated/ksp/jvm/jvmMain/resources/katana/metadata.json"),
+              )
+            candidates.filter { it.exists() && it.isFile }.forEach { result += it }
+          }
+      }
+
+    return result.toList()
+  }
+
+  private fun parseQuotedArray(raw: String): List<String> {
+    if (raw.isBlank()) return emptyList()
+    return raw.split(',').map { it.trim().removeSurrounding("\"") }.filter { it.isNotBlank() }
+  }
+
+  private fun parseScreens(raw: String): List<ScreenInfo> {
+    if (raw.isBlank()) return emptyList()
+    val regex =
+      Regex(
+        "\\{\\s*\"name\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"packageName\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"navKeyQualifiedName\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"navKeySimpleName\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"viewModelQualifiedName\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"viewModelSimpleName\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"isFunction\"\\s*:\\s*(true|false)\\s*\\}",
+        RegexOption.DOT_MATCHES_ALL,
+      )
+    return regex
+      .findAll(raw)
+      .map { match ->
+        ScreenInfo(
+          name = match.groupValues[1],
+          packageName = match.groupValues[2],
+          navKeyQualifiedName = match.groupValues[3],
+          navKeySimpleName = match.groupValues[4],
+          viewModelQualifiedName = match.groupValues[5],
+          viewModelSimpleName = match.groupValues[6],
+          isFunction = match.groupValues[7].toBoolean(),
+        )
+      }
+      .toList()
+  }
+
+  private fun generateMetadata(descriptor: SubcomponentDescriptor) {
+    val file: OutputStream =
+      try {
+        codeGenerator.createNewFile(
+          dependencies = Dependencies(true),
+          packageName = "",
+          fileName = "katana/metadata",
+          extensionName = "json",
+        )
+      } catch (_: Exception) {
+        return
+      }
+
+    file.use { outputStream ->
+      val writer = outputStream.bufferedWriter()
+      writer.write("{\n")
+      writer.write("  \"schemaVersion\": 2,\n")
+      writer.write("  \"subcomponents\": [\n")
+      writer.write("    {\n")
+      writer.write("      \"sourceModuleId\": \"${descriptor.sourceModuleId}\",\n")
+      writer.write("      \"sourceMetadata\": \"${descriptor.sourceMetadata}\",\n")
+      writer.write(
+        "      \"subcomponentQualifiedName\": \"${descriptor.subcomponentQualifiedName}\",\n"
+      )
+
+      writer.write("      \"exportedProviderKeys\": [\n")
+      descriptor.exportedProviderKeys.forEachIndexed { index, key ->
+        writer.write("        \"$key\"")
+        if (index < descriptor.exportedProviderKeys.lastIndex) writer.write(",")
+        writer.write("\n")
+      }
+      writer.write("      ],\n")
+
+      writer.write("      \"exportedViewModelKeys\": [\n")
+      descriptor.exportedViewModelKeys.forEachIndexed { index, key ->
+        writer.write("        \"$key\"")
+        if (index < descriptor.exportedViewModelKeys.lastIndex) writer.write(",")
+        writer.write("\n")
+      }
+      writer.write("      ],\n")
+
+      writer.write("      \"screens\": [\n")
+      descriptor.screens.forEachIndexed { index, screen ->
+        writer.write("        {\n")
+        writer.write("          \"name\": \"${screen.name}\",\n")
+        writer.write("          \"packageName\": \"${screen.packageName}\",\n")
+        writer.write("          \"navKeyQualifiedName\": \"${screen.navKeyQualifiedName}\",\n")
+        writer.write("          \"navKeySimpleName\": \"${screen.navKeySimpleName}\",\n")
+        writer.write(
+          "          \"viewModelQualifiedName\": \"${screen.viewModelQualifiedName}\",\n"
+        )
+        writer.write("          \"viewModelSimpleName\": \"${screen.viewModelSimpleName}\",\n")
+        writer.write("          \"isFunction\": ${screen.isFunction}\n")
+        writer.write("        }")
+        if (index < descriptor.screens.lastIndex) writer.write(",")
+        writer.write("\n")
+      }
+      writer.write("      ],\n")
+
+      writer.write("      \"capabilities\": {\n")
+      writer.write(
+        "        \"providers\": [${descriptor.exportedProviderKeys.joinToString(",") { "\"$it\"" }}],\n"
+      )
+      writer.write(
+        "        \"viewModels\": [${descriptor.exportedViewModelKeys.joinToString(",") { "\"$it\"" }}],\n"
+      )
+      writer.write(
+        "        \"screens\": [${descriptor.screens.joinToString(",") { "\"${it.packageName}.${it.name}\"" }}],\n"
+      )
+      writer.write(
+        "        \"navKeys\": [${descriptor.screens.map { it.navKeyQualifiedName }.distinct().joinToString(",") { "\"$it\"" }}]\n"
+      )
+      writer.write("      }\n")
+
+      writer.write("    }\n")
+      writer.write("  ]\n")
+      writer.write("}\n")
+      writer.flush()
+    }
+  }
+
+  private fun KSAnnotated.getAnnotationsByType(qualifiedName: String): Sequence<KSAnnotation> =
+    annotations.filter {
+      it.annotationType.resolve().declaration.qualifiedName?.asString() == qualifiedName
+    }
+}
+
+private class KatanaProcessorException(message: String) : IllegalStateException(message)
+
+class KatanaProcessorProvider : SymbolProcessorProvider {
+  override fun create(environment: SymbolProcessorEnvironment): SymbolProcessor =
+    KatanaProcessor(
+      codeGenerator = environment.codeGenerator,
+      logger = environment.logger,
+      options = environment.options,
+    )
+}

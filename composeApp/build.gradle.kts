@@ -49,8 +49,7 @@ kotlin {
         implementation(projects.feature.auth.ui)
         implementation(projects.shared)
         implementation(projects.shared.components.ui)
-        implementation(projects.shared.di.annotations)
-        implementation(projects.shared.di.runtime)
+        implementation(projects.shared.katana.core)
         implementation(projects.shared.navigation.api)
         implementation(projects.shared.navigation.impl)
 
@@ -69,13 +68,9 @@ kotlin {
   }
 }
 
-dependencies { add("kspCommonMainMetadata", projects.shared.di.compiler) }
-
-tasks
-  .matching {
-    it.name == "kspAndroidMain" ||
-      it.name.startsWith("compileKotlin") ||
-      it.name == "compileAndroidMain" ||
-      it.name == "compileCommonMainKotlinMetadata"
-  }
-  .configureEach { dependsOn("kspCommonMainKotlinMetadata") }
+dependencies {
+  add("kspAndroid", projects.shared.katana.compiler)
+  add("kspCommonMainMetadata", projects.shared.katana.compiler)
+  add("kspIosArm64", projects.shared.katana.compiler)
+  add("kspIosSimulatorArm64", projects.shared.katana.compiler)
+}

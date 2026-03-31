@@ -22,8 +22,7 @@ kotlin {
 
   sourceSets {
     commonMain.dependencies {
-      implementation(projects.shared.di.annotations)
-      implementation(projects.shared.di.runtime)
+      implementation(projects.shared.katana.core)
       implementation(projects.shared.navigation.api)
 
       implementation(libs.kotlinx.serialization.core)

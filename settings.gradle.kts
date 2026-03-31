@@ -57,13 +57,9 @@ include(":shared:components:button:ui")
 
 include(":shared:components:ui")
 
-include(":shared:di:annotations")
+include(":shared:katana:compiler")
 
-include(":shared:di:compiler")
-
-include(":shared:di:runtime")
-
-include(":shared:di:testing")
+include(":shared:katana:core")
 
 include(":shared:navigation:api")
 

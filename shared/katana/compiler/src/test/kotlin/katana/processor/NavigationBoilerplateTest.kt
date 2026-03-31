@@ -1,0 +1,330 @@
+package katana.processor
+
+import com.tschuchort.compiletesting.KotlinCompilation
+import com.tschuchort.compiletesting.SourceFile
+import com.tschuchort.compiletesting.configureKsp
+import com.tschuchort.compiletesting.kspSourcesDir
+import com.tschuchort.compiletesting.symbolProcessorProviders
+import com.tschuchort.compiletesting.useKsp2
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
+
+@OptIn(ExperimentalCompilerApi::class)
+class NavigationBoilerplateTest {
+
+  private val hiltFakes =
+    SourceFile.kotlin(
+      "HiltFakes.kt",
+      """
+      package katana
+      import androidx.compose.runtime.Composable
+      import kotlin.reflect.KClass
+      interface KatanaComponent {
+          fun <T : Any> inject(clazz: KClass<T>): T
+          @Composable
+          fun Provide(content: @Composable () -> Unit) { content() }
+      }
+      interface ViewModelFactoryProvider {
+          fun <T : androidx.lifecycle.ViewModel> getFactory(modelClass: KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): androidx.lifecycle.ViewModelProvider.Factory
+      }
+      object KatanaCreationExtras { val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {} }
+      @Suppress("UNCHECKED_CAST")
+      fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
+          return component.inject(modelClass as KClass<Any>) as T
+      }
+      @Composable fun KatanaApp(component: KatanaComponent, content: @Composable () -> Unit) {}
+      """
+        .trimIndent(),
+    )
+
+  private val composeFakes =
+    SourceFile.kotlin(
+      "ComposeFakes.kt",
+      """
+      package androidx.compose.runtime
+      @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
+      annotation class Composable
+      fun <T> remember(calculation: () -> T): T = calculation()
+      """
+        .trimIndent(),
+    )
+
+  private val nav3UiFakes =
+    SourceFile.kotlin(
+      "Nav3UiFakes.kt",
+      """
+      package androidx.navigation3.ui
+      import androidx.compose.runtime.Composable
+      import androidx.navigation3.runtime.NavBackStack
+      import androidx.navigation3.runtime.EntryProviderScope
+      import androidx.navigation3.runtime.NavKey
+      @Composable
+      fun NavDisplay(backStack: NavBackStack<NavKey>, onBack: () -> Unit, entryProvider: (NavKey) -> Any) {}
+      fun entryProvider(block: EntryProviderScope<NavKey>.() -> Unit): EntryProviderScope<NavKey>.() -> Unit = block
+      """
+        .trimIndent(),
+    )
+
+  @Test
+  fun `test navKey argument access generation`() {
+    val navKeySource =
+      SourceFile.kotlin(
+        "SampleNavKey.kt",
+        """
+        package katana.sample
+        import androidx.navigation3.runtime.NavKey
+
+        sealed interface SampleNavKey : NavKey {
+            data object Home : SampleNavKey
+            data class Details(val id: String) : SampleNavKey
+        }
+        """
+          .trimIndent(),
+      )
+
+    val viewModelSource =
+      SourceFile.kotlin(
+        "DetailsViewModel.kt",
+        """
+        package katana.sample
+        import katana.*
+        import androidx.lifecycle.ViewModel
+
+        @KatanaViewModel
+        class DetailsViewModel @Inject constructor(
+            val details: SampleNavKey.Details
+        ) : ViewModel()
+        """
+          .trimIndent(),
+      )
+
+    val screenSource =
+      SourceFile.kotlin(
+        "DetailsScreen.kt",
+        """
+        package katana.sample
+        import katana.*
+        import androidx.compose.runtime.Composable
+
+        @Screen(navKey = SampleNavKey.Details::class, viewModel = DetailsViewModel::class)
+        @Composable
+        fun DetailsScreen(viewModel: DetailsViewModel) {}
+
+        @KatanaApp
+        @androidx.compose.runtime.Composable
+        fun TestApp() {}
+        """
+          .trimIndent(),
+      )
+
+    val nav3Fakes =
+      SourceFile.kotlin(
+        "Nav3Fakes.kt",
+        """
+        package androidx.navigation3.runtime
+        interface NavKey
+        class NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {
+            val size: Int get() = delegate.size
+            fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }
+        }
+        interface EntryProviderScope<T : NavKey> {
+            fun <K : T> entry(content: (K) -> Unit)
+        }
+        fun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()
+        """
+          .trimIndent(),
+      )
+
+    val compilation =
+      KotlinCompilation().apply {
+        sources =
+          listOf(
+            navKeySource,
+            viewModelSource,
+            screenSource,
+            nav3Fakes,
+            nav3UiFakes,
+            hiltFakes,
+            composeFakes,
+          )
+        inheritClassPath = true
+        messageOutputStream = System.out
+        jvmTarget = "11"
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+
+    val generatedFile =
+      compilation.kspSourcesDir.walkTopDown().find { it.name == "KatanaComponent.kt" }
+
+    assertTrue(generatedFile != null, "KatanaComponent.kt was not generated")
+    val content = generatedFile.readText()
+
+    assertTrue(
+      content.contains("entry<Details> { navKey ->"),
+      "Generated EntryProvider missing navKey capture",
+    )
+    assertTrue(
+      content.contains("katanaViewModel(DetailsViewModel::class, katanaComponent, navKey)"),
+      "Generated EntryProvider not passing navKey to katanaViewModel",
+    )
+    assertTrue(
+      content.contains("DetailsViewModel::class -> object : ViewModelProvider.Factory {"),
+      "Generated getFactory missing anonymous factory for DetailsViewModel",
+    )
+    assertTrue(
+      content.contains(
+        "fun provideDetailsViewModel(extras: androidx.lifecycle.viewmodel.CreationExtras): DetailsViewModel"
+      ),
+      "Generated provide method missing extras parameter",
+    )
+    assertTrue(
+      content.contains("extras.get(katana.KatanaCreationExtras.NAV_KEY) as Details"),
+      "Generated provide method not injecting NavKey from extras",
+    )
+  }
+
+  @Test
+  fun `test invalid katana app signature fails compilation`() {
+    val invalidAppSource =
+      SourceFile.kotlin(
+        "InvalidApp.kt",
+        """
+        package katana.sample
+        import katana.*
+
+        @KatanaApp
+        @androidx.compose.runtime.Composable
+        fun InvalidApp(title: String) {}
+        """
+          .trimIndent(),
+      )
+
+    val compilation =
+      KotlinCompilation().apply {
+        sources =
+          listOf(
+            invalidAppSource,
+            hiltFakes,
+            composeFakes,
+            nav3UiFakes,
+            SourceFile.kotlin(
+              "Fakes.kt",
+              "package androidx.navigation3.runtime\ninterface NavKey\nclass SavedStateConfiguration\nclass NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {\n    val size: Int get() = delegate.size\n    fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }\n}\ninterface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }\nfun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()",
+            ),
+          )
+        inheritClassPath = true
+        jvmTarget = "11"
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.COMPILATION_ERROR, result.exitCode)
+    assertTrue(
+      result.messages.contains(
+        "must have either no parameters or exactly one parameter named 'content'"
+      ),
+      "Expected invalid @KatanaApp signature error message. Actual: ${result.messages}",
+    )
+  }
+
+  @Test
+  fun `test getKatanaSavedStateConfiguration generation`() {
+    val navKeySource =
+      SourceFile.kotlin(
+        "SampleNavKey.kt",
+        """
+        package katana.sample
+        import androidx.navigation3.runtime.NavKey
+
+        sealed interface SampleNavKey : NavKey {
+            data object Home : SampleNavKey
+            data class Details(val id: String) : SampleNavKey
+        }
+        """
+          .trimIndent(),
+      )
+
+    val screenSource =
+      SourceFile.kotlin(
+        "Screens.kt",
+        """
+        package katana.sample
+        import katana.*
+        import androidx.compose.runtime.Composable
+        import androidx.lifecycle.ViewModel
+
+        @KatanaViewModel class HomeViewModel @Inject constructor() : ViewModel()
+        @KatanaViewModel class DetailsViewModel @Inject constructor() : ViewModel()
+
+        @Screen(navKey = SampleNavKey.Home::class, viewModel = HomeViewModel::class) 
+        @Composable fun HomeScreen(viewModel: HomeViewModel) {}
+
+        @Screen(navKey = SampleNavKey.Details::class, viewModel = DetailsViewModel::class) 
+        @Composable fun DetailsScreen(viewModel: DetailsViewModel) {}
+
+        @KatanaApp @androidx.compose.runtime.Composable fun TestApp() {}
+        """
+          .trimIndent(),
+      )
+
+    val compilation =
+      KotlinCompilation().apply {
+        sources =
+          listOf(
+            navKeySource,
+            screenSource,
+            hiltFakes,
+            composeFakes,
+            nav3UiFakes,
+            SourceFile.kotlin(
+              "Fakes.kt",
+              "package androidx.navigation3.runtime\ninterface NavKey\nclass SavedStateConfiguration\nclass NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {\n    val size: Int get() = delegate.size\n    fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }\n}\ninterface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }\nfun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()",
+            ),
+          )
+        inheritClassPath = true
+        jvmTarget = "11"
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+
+    val generatedFile =
+      compilation.kspSourcesDir.walkTopDown().find { it.name == "KatanaComponent.kt" }
+    val content = generatedFile!!.readText()
+
+    assertTrue(
+      content.contains("fun getKatanaSavedStateConfiguration(): SavedStateConfiguration"),
+      "Missing getKatanaSavedStateConfiguration helper",
+    )
+    assertTrue(content.contains("subclass(Home::class)"), "Missing Home NavKey registration")
+    assertTrue(content.contains("subclass(Details::class)"), "Missing Details NavKey registration")
+    assertTrue(
+      content.contains("fun Katana_TestApp(vararg initialBackStack: NavKey)"),
+      "Missing Katana_TestApp wrapper signature",
+    )
+    assertTrue(
+      content.contains("val config = remember { getKatanaSavedStateConfiguration() }"),
+      "Missing config setup in wrapper",
+    )
+    assertTrue(
+      content.contains("val backStack = rememberNavBackStack(config, *initialBackStack)"),
+      "Missing backStack setup in wrapper",
+    )
+    assertTrue(content.contains("NavDisplay("), "Missing NavDisplay in wrapper")
+  }
+}

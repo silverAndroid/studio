@@ -24,8 +24,8 @@ kotlin {
 
   sourceSets {
     commonMain.dependencies {
+      api(libs.navigation3.ui)
       implementation(libs.kotlinx.serialization.core)
-      implementation(libs.navigation3.ui)
     }
     commonTest.dependencies { implementation(libs.kotlin.test) }
   }

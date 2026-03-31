@@ -28,7 +28,10 @@ spotless {
     ktlint()
       .customRuleSets(listOf("io.nlopez.compose.rules:ktlint:0.5.6"))
       .editorConfigOverride(
-        mapOf("compose_allowed_composition_locals" to "LocalCOpsColors,LocalCOpsTypography")
+        mapOf(
+          "compose_allowed_composition_locals" to
+            "LocalCOpsColors,LocalCOpsTypography,LocalKatanaComponent"
+        )
       )
     ktfmt().googleStyle()
   }
