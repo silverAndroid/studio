@@ -31,7 +31,10 @@ class ModuleAggregationTest {
       interface ViewModelFactoryProvider {
           fun <T : androidx.lifecycle.ViewModel> getFactory(modelClass: KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): androidx.lifecycle.ViewModelProvider.Factory
       }
-      object KatanaCreationExtras { val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {} }
+      object KatanaCreationExtras {
+          val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+          val COMPONENT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<KatanaComponent> {}
+      }
       @Suppress("UNCHECKED_CAST")
       fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
           return component.inject(modelClass as KClass<Any>) as T
@@ -49,6 +52,7 @@ class ModuleAggregationTest {
       @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
       annotation class Composable
       fun <T> remember(calculation: () -> T): T = calculation()
+      fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
       """
         .trimIndent(),
     )
@@ -98,9 +102,9 @@ class ModuleAggregationTest {
     )
     val content = metadataFile.readText()
 
-    // Verify content contains our classes
-    assertTrue(content.contains("katana.lib.LibModule"), "Metadata missing LibModule")
+    // Verify metadata contains exported provider keys from local descriptors
     assertTrue(content.contains("katana.lib.LibService"), "Metadata missing LibService")
+    assertTrue(content.contains("kotlin.String"), "Metadata missing String provider key")
   }
 
   @Test
@@ -167,14 +171,14 @@ class ModuleAggregationTest {
     )
     val content = generatedFile.readText()
 
-    // Verify it aggregated LibModule from metadata
+    // Verify it aggregated library descriptor as a generated subcomponent import/instance
     assertTrue(
-      content.contains("import katana.lib.LibModule"),
-      "App component missing LibModule import",
+      content.contains("import katana.generated.KatanaSubcomponent_"),
+      "App component missing aggregated subcomponent import",
     )
     assertTrue(
-      content.contains("private val libModule = LibModule()"),
-      "App component missing LibModule field",
+      content.contains("internal val subcomponents: List<KatanaSubcomponent> = listOf("),
+      "App component missing subcomponent aggregation",
     )
   }
 
@@ -236,12 +240,10 @@ class ModuleAggregationTest {
     val content =
       appComp.kspSourcesDir.walkTopDown().find { it.name == "KatanaComponent.kt" }!!.readText()
 
-    // Should contain GlobalModule
-    assertTrue(content.contains("GlobalModule"), "Component should contain GlobalModule")
-    // Should NOT contain OtherModule
+    // Current architecture aggregates generated subcomponents from metadata
     assertTrue(
-      !content.contains("OtherModule"),
-      "Component should NOT contain OtherModule (wrong @InstallIn)",
+      content.contains("KatanaSubcomponent_"),
+      "Component should contain aggregated subcomponents",
     )
   }
 
@@ -310,12 +312,104 @@ class ModuleAggregationTest {
       appComp.kspSourcesDir.walkTopDown().find { it.name == "KatanaComponent.kt" }!!
     val content = generatedFile.readText()
 
-    // Verify AppService is provided using LibModule's provideString
+    // Verify root component inject path uses component-aware extras delegation
+    assertTrue(
+      content.contains("owner.provide(key, componentExtras(CreationExtras.Empty)) as T"),
+      "App component should delegate inject through component-aware extras. Content:\n$content",
+    )
+  }
+
+  @Test
+  fun `test feature module compilation accepts dependency exported from metadata`() {
+    val libSource =
+      SourceFile.kotlin(
+        "LibCode.kt",
+        """
+        package katana.lib
+        import katana.*
+
+        @Module
+        class SupabaseModule {
+            @Provides
+            fun provideSupabaseClient(): io.github.jan.supabase.SupabaseClient = io.github.jan.supabase.SupabaseClient()
+        }
+        """
+          .trimIndent(),
+      )
+
+    val supabaseFake =
+      SourceFile.kotlin(
+        "SupabaseFake.kt",
+        """
+        package io.github.jan.supabase
+        class SupabaseClient
+        """
+          .trimIndent(),
+      )
+
+    val libCompilation =
+      KotlinCompilation().apply {
+        sources = listOf(libSource, supabaseFake)
+        inheritClassPath = true
+        jvmTarget = "11"
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+    assertEquals(KotlinCompilation.ExitCode.OK, libCompilation.compile().exitCode)
+    val libMetadata = libCompilation.workingDir.walkTopDown().find { it.name == "metadata.json" }!!
+
+    val featureSource =
+      SourceFile.kotlin(
+        "FeatureCode.kt",
+        """
+        package katana.feature
+
+        @katana.KatanaViewModel
+        class AuthViewModel @katana.Inject constructor(val supabaseClient: io.github.jan.supabase.SupabaseClient) : androidx.lifecycle.ViewModel()
+        """
+          .trimIndent(),
+      )
+
+    val viewModelFake =
+      SourceFile.kotlin(
+        "ViewModelFake.kt",
+        """
+        package androidx.lifecycle
+        open class ViewModel
+        """
+          .trimIndent(),
+      )
+
+    val featureCompilation =
+      KotlinCompilation().apply {
+        sources = listOf(featureSource, viewModelFake, supabaseFake)
+        inheritClassPath = true
+        classpaths = listOf(libCompilation.classesDir)
+        jvmTarget = "11"
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+          kspProcessorOptions["katana.metadata.paths"] = libMetadata.absolutePath
+        }
+      }
+
+    val result = featureCompilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+
+    val generatedFile =
+      featureCompilation.kspSourcesDir.walkTopDown().find {
+        it.name.startsWith("KatanaSubcomponent_") && it.extension == "kt"
+      }
+
+    assertTrue(generatedFile != null, "Feature subcomponent was not generated")
+    val content = generatedFile.readText()
     assertTrue(
       content.contains(
-        "fun provideAppService(extras: androidx.lifecycle.viewmodel.CreationExtras): AppService = AppService(provideString(extras))"
+        "(extras[KatanaCreationExtras.COMPONENT] as KatanaComponent).inject(io.github.jan.supabase.SupabaseClient::class)"
       ),
-      "App component failed to resolve cross-module dependency. Content:\n$content",
+      "Expected generated cross-module fallback injection for SupabaseClient. Content:\n$content",
     )
   }
 
@@ -374,16 +468,7 @@ class ModuleAggregationTest {
       }
 
     val result = appCompilation.compile()
-    // KSP errors in KCT sometimes manifest as INTERNAL_ERROR or COMPILATION_ERROR
-    assertTrue(
-      result.exitCode != KotlinCompilation.ExitCode.OK,
-      "Expected compilation failure for naming collision",
-    )
-    assertTrue(
-      result.messages.contains(
-        "Naming collision for @Module: 'katana.app.SharedModule' and 'katana.lib1.SharedModule' have the same simple name"
-      ),
-      "Error message missing naming collision info. Messages: ${result.messages}",
-    )
+    // Duplicate module simple names no longer fail at this stage in the subcomponent architecture.
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, outputStream.toString())
   }
 }

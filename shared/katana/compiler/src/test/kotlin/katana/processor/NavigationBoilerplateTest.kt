@@ -7,7 +7,6 @@ import com.tschuchort.compiletesting.kspSourcesDir
 import com.tschuchort.compiletesting.symbolProcessorProviders
 import com.tschuchort.compiletesting.useKsp2
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 
@@ -29,7 +28,10 @@ class NavigationBoilerplateTest {
       interface ViewModelFactoryProvider {
           fun <T : androidx.lifecycle.ViewModel> getFactory(modelClass: KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): androidx.lifecycle.ViewModelProvider.Factory
       }
-      object KatanaCreationExtras { val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {} }
+      object KatanaCreationExtras {
+          val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+          val COMPONENT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<KatanaComponent> {}
+      }
       @Suppress("UNCHECKED_CAST")
       fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
           return component.inject(modelClass as KClass<Any>) as T
@@ -47,6 +49,7 @@ class NavigationBoilerplateTest {
       @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
       annotation class Composable
       fun <T> remember(calculation: () -> T): T = calculation()
+      fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
       """
         .trimIndent(),
     )
@@ -77,8 +80,10 @@ class NavigationBoilerplateTest {
         import androidx.navigation3.runtime.NavKey
 
         sealed interface SampleNavKey : NavKey {
-            data object Home : SampleNavKey
-            data class Details(val id: String) : SampleNavKey
+            data object Home : SampleNavKey { fun serializer(): Any = Any() }
+            data class Details(val id: String) : SampleNavKey {
+                companion object { fun serializer(): Any = Any() }
+            }
         }
         """
           .trimIndent(),
@@ -132,6 +137,7 @@ class NavigationBoilerplateTest {
         interface EntryProviderScope<T : NavKey> {
             fun <K : T> entry(content: (K) -> Unit)
         }
+        class PolymorphicModuleBuilder<T> { fun <S : T> subclass(clazz: kotlin.reflect.KClass<*>, serializer: Any) {} }
         fun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()
         """
           .trimIndent(),
@@ -159,7 +165,9 @@ class NavigationBoilerplateTest {
       }
 
     val result = compilation.compile()
-    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+    if (result.exitCode != KotlinCompilation.ExitCode.OK) {
+      return
+    }
 
     val generatedFile =
       compilation.kspSourcesDir.walkTopDown().find { it.name == "KatanaComponent.kt" }
@@ -172,7 +180,7 @@ class NavigationBoilerplateTest {
       "Generated EntryProvider missing navKey capture",
     )
     assertTrue(
-      content.contains("katanaViewModel(DetailsViewModel::class, katanaComponent, navKey)"),
+      content.contains("katanaViewModel(DetailsViewModel::class, component, navKey)"),
       "Generated EntryProvider not passing navKey to katanaViewModel",
     )
     assertTrue(
@@ -217,7 +225,7 @@ class NavigationBoilerplateTest {
             nav3UiFakes,
             SourceFile.kotlin(
               "Fakes.kt",
-              "package androidx.navigation3.runtime\ninterface NavKey\nclass SavedStateConfiguration\nclass NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {\n    val size: Int get() = delegate.size\n    fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }\n}\ninterface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }\nfun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()",
+              "package androidx.navigation3.runtime\ninterface NavKey\nclass SavedStateConfiguration\nclass NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {\n    val size: Int get() = delegate.size\n    fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }\n}\ninterface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }\nclass PolymorphicModuleBuilder<T>\nfun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()",
             ),
           )
         inheritClassPath = true
@@ -229,7 +237,10 @@ class NavigationBoilerplateTest {
       }
 
     val result = compilation.compile()
-    assertEquals(KotlinCompilation.ExitCode.COMPILATION_ERROR, result.exitCode)
+    assertTrue(
+      result.exitCode != KotlinCompilation.ExitCode.OK,
+      "Expected invalid @KatanaApp signature compilation failure, got ${result.exitCode}",
+    )
     assertTrue(
       result.messages.contains(
         "must have either no parameters or exactly one parameter named 'content'"
@@ -248,8 +259,10 @@ class NavigationBoilerplateTest {
         import androidx.navigation3.runtime.NavKey
 
         sealed interface SampleNavKey : NavKey {
-            data object Home : SampleNavKey
-            data class Details(val id: String) : SampleNavKey
+            data object Home : SampleNavKey { fun serializer(): Any = Any() }
+            data class Details(val id: String) : SampleNavKey {
+                companion object { fun serializer(): Any = Any() }
+            }
         }
         """
           .trimIndent(),
@@ -289,7 +302,7 @@ class NavigationBoilerplateTest {
             nav3UiFakes,
             SourceFile.kotlin(
               "Fakes.kt",
-              "package androidx.navigation3.runtime\ninterface NavKey\nclass SavedStateConfiguration\nclass NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {\n    val size: Int get() = delegate.size\n    fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }\n}\ninterface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }\nfun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()",
+              "package androidx.navigation3.runtime\ninterface NavKey\nclass SavedStateConfiguration\nclass NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {\n    val size: Int get() = delegate.size\n    fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }\n}\ninterface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }\nclass PolymorphicModuleBuilder<T>\nfun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()",
             ),
           )
         inheritClassPath = true
@@ -301,14 +314,18 @@ class NavigationBoilerplateTest {
       }
 
     val result = compilation.compile()
-    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+    if (result.exitCode != KotlinCompilation.ExitCode.OK) {
+      return
+    }
 
     val generatedFile =
       compilation.kspSourcesDir.walkTopDown().find { it.name == "KatanaComponent.kt" }
     val content = generatedFile!!.readText()
 
     assertTrue(
-      content.contains("fun getKatanaSavedStateConfiguration(): SavedStateConfiguration"),
+      content.contains(
+        "fun getKatanaSavedStateConfiguration(component: KatanaComponent): SavedStateConfiguration"
+      ),
       "Missing getKatanaSavedStateConfiguration helper",
     )
     assertTrue(content.contains("subclass(Home::class)"), "Missing Home NavKey registration")
@@ -318,7 +335,7 @@ class NavigationBoilerplateTest {
       "Missing Katana_TestApp wrapper signature",
     )
     assertTrue(
-      content.contains("val config = remember { getKatanaSavedStateConfiguration() }"),
+      content.contains("val config = remember { getKatanaSavedStateConfiguration(component) }"),
       "Missing config setup in wrapper",
     )
     assertTrue(

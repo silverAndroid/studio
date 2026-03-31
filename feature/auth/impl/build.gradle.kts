@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 plugins {
   alias(libs.plugins.androidLibrary)
   alias(libs.plugins.kotlinMultiplatform)
+  alias(libs.plugins.ksp)
 }
 
 kotlin {
@@ -22,8 +23,19 @@ kotlin {
   sourceSets {
     commonMain.dependencies {
       implementation(projects.feature.auth.api)
-      implementation(projects.feature.auth.ui)
+      implementation(projects.shared.katana.core)
+
+      implementation(project.dependencies.platform(libs.supabase.bom))
+      implementation(libs.supabase.auth)
+      implementation(libs.supabase.compose.auth)
     }
     commonTest.dependencies { implementation(libs.kotlin.test) }
   }
+}
+
+dependencies {
+  add("kspAndroid", projects.shared.katana.compiler)
+  add("kspCommonMainMetadata", projects.shared.katana.compiler)
+  add("kspIosArm64", projects.shared.katana.compiler)
+  add("kspIosSimulatorArm64", projects.shared.katana.compiler)
 }

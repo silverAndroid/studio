@@ -85,7 +85,18 @@ class KatanaProcessor(
     val localScreens = validateAndCollectScreens(screens, viewModels)
 
     val localProviderKeys = getProvidedTypes(modules)
-    validateGraph(injectedClasses, viewModels, localProviderKeys, localScreens)
+    val externalProviderKeys =
+      getAggregatedMetadata(resolver) { warning -> logger.warn(warning) }
+        .subcomponents
+        .flatMap { it.exportedProviderKeys }
+        .toSet()
+    validateGraph(
+      injectedClasses,
+      viewModels,
+      localProviderKeys,
+      externalProviderKeys,
+      localScreens,
+    )
 
     val localDescriptor =
       if (
@@ -234,13 +245,14 @@ class KatanaProcessor(
     injectedClasses: List<KSClassDeclaration>,
     viewModels: List<KSClassDeclaration>,
     providedTypes: Set<String>,
+    externalProviderKeys: Set<String>,
     screenInfos: List<ScreenInfo>,
   ) {
     val localInjectables =
       (injectedClasses + viewModels).mapNotNull { it.qualifiedName?.asString() }.toSet()
 
     injectedClasses.forEach {
-      validateConstructor(it, providedTypes, screenInfos, localInjectables)
+      validateConstructor(it, providedTypes, externalProviderKeys, screenInfos, localInjectables)
     }
 
     viewModels.forEach { vm ->
@@ -264,7 +276,7 @@ class KatanaProcessor(
         throw KatanaProcessorException(message)
       }
 
-      validateConstructor(vm, providedTypes, screenInfos, localInjectables)
+      validateConstructor(vm, providedTypes, externalProviderKeys, screenInfos, localInjectables)
     }
   }
 
@@ -357,6 +369,7 @@ class KatanaProcessor(
   private fun validateConstructor(
     ksClass: KSClassDeclaration,
     providedTypes: Set<String>,
+    externalProviderKeys: Set<String>,
     screenInfos: List<ScreenInfo>,
     localInjectables: Set<String>,
   ) {
@@ -377,6 +390,7 @@ class KatanaProcessor(
       if (
         qualified != null &&
           !providedTypes.contains(qualified) &&
+          !externalProviderKeys.contains(qualified) &&
           !localInjectables.contains(qualified) &&
           !isNavKey
       ) {
@@ -525,12 +539,15 @@ class KatanaProcessor(
               paramFqcn != null && injectableByFqcn.containsKey(paramFqcn) ->
                 "provide$paramSimple(extras)"
 
-              else -> {
-                val message =
-                  "[Katana] Unable to generate provider for '${klass.qualifiedName?.asString()}', missing local binding for '${paramFqcn ?: param.type}'."
-                logger.error(message, klass)
-                throw KatanaProcessorException(message)
-              }
+              else ->
+                if (paramFqcn != null) {
+                  "(extras[KatanaCreationExtras.COMPONENT] as KatanaComponent).inject($paramFqcn::class)"
+                } else {
+                  val message =
+                    "[Katana] Unable to resolve constructor parameter type for '${klass.qualifiedName?.asString()}' parameter '${param.name?.asString()}'."
+                  logger.error(message, klass)
+                  throw KatanaProcessorException(message)
+                }
             }
           } ?: ""
         writer.write(
@@ -662,12 +679,14 @@ class KatanaProcessor(
         import androidx.lifecycle.ViewModel
         import androidx.lifecycle.ViewModelProvider
         import androidx.lifecycle.viewmodel.CreationExtras
+        import androidx.lifecycle.viewmodel.MutableCreationExtras
         import androidx.navigation3.runtime.EntryProviderScope
         import androidx.navigation3.runtime.NavKey
         import androidx.navigation3.runtime.rememberNavBackStack
         import androidx.navigation3.ui.NavDisplay
         import androidx.navigation3.runtime.entryProvider
         import androidx.savedstate.serialization.SavedStateConfiguration
+        import katana.KatanaCreationExtras
         import katana.KatanaSubcomponent
         import katana.ViewModelFactoryProvider
         import kotlinx.serialization.modules.SerializersModule
@@ -694,6 +713,10 @@ class KatanaProcessor(
       }
       writer.write("    )\n\n")
 
+      writer.write(
+        "    private fun componentExtras(base: CreationExtras): CreationExtras = MutableCreationExtras(base).apply { set(KatanaCreationExtras.COMPONENT, this@$className) }\n\n"
+      )
+
       writer.write("    fun registerEntries(scope: EntryProviderScope<NavKey>) {\n")
       writer.write("        subcomponents.forEach { it.registerEntries(scope, this) }\n")
       writer.write("    }\n\n")
@@ -705,7 +728,9 @@ class KatanaProcessor(
       )
       writer.write("        val owner = subcomponents.firstOrNull { it.canProvide(key) }\n")
       writer.write("            ?: error(\"Unknown dependency class: ${'$'}{key}\")\n")
-      writer.write("        return owner.provide(key, CreationExtras.Empty) as T\n")
+      writer.write(
+        "        return owner.provide(key, componentExtras(CreationExtras.Empty)) as T\n"
+      )
       writer.write("    }\n\n")
 
       writer.write(
@@ -716,7 +741,7 @@ class KatanaProcessor(
       )
       writer.write("        val owner = subcomponents.firstOrNull { it.canCreateViewModel(key) }\n")
       writer.write("            ?: error(\"Unknown ViewModel class: ${'$'}{key}\")\n")
-      writer.write("        return owner.getFactory(key, extras)\n")
+      writer.write("        return owner.getFactory(key, componentExtras(extras))\n")
       writer.write(
         "            ?: error(\"No factory returned for ViewModel class: ${'$'}{key}\")\n"
       )
@@ -753,9 +778,7 @@ class KatanaProcessor(
         writer.write("@Composable\n")
         writer.write("fun Katana_$appName(vararg initialBackStack: NavKey) {\n")
         writer.write("    val component = remember { $className() }\n")
-        writer.write(
-          "    val config = remember(component) { getKatanaSavedStateConfiguration(component) }\n"
-        )
+        writer.write("    val config = remember { getKatanaSavedStateConfiguration(component) }\n")
         writer.write("    val backStack = rememberNavBackStack(config, *initialBackStack)\n")
         writer.write("    component.Provide {\n")
 

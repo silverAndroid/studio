@@ -38,6 +38,7 @@ kotlin {
       kotlin.srcDir(layout.buildDirectory.dir("generated/ksp/metadata/commonMain/kotlin"))
       dependencies {
         implementation(projects.feature.auth.api)
+        implementation(projects.feature.auth.impl)
         implementation(projects.icons.apple)
         implementation(projects.icons.google)
         implementation(projects.icons.importContacts)

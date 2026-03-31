@@ -57,7 +57,10 @@ class KatanaProcessorTest {
             interface ViewModelFactoryProvider {
             fun <T : androidx.lifecycle.ViewModel> getFactory(modelClass: KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): androidx.lifecycle.ViewModelProvider.Factory
         }
-            object KatanaCreationExtras { val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {} }
+            object KatanaCreationExtras {
+                val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val COMPONENT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<KatanaComponent> {}
+            }
             @Suppress("UNCHECKED_CAST")
             fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
                 return component.inject(modelClass as KClass<Any>) as T
@@ -75,6 +78,7 @@ class KatanaProcessorTest {
         @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
         annotation class Composable
         fun <T> remember(calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
         """
           .trimIndent(),
       )
@@ -135,34 +139,18 @@ class KatanaProcessorTest {
     println("Generated KatanaComponent:\n$content")
     assertTrue(content.contains("class KatanaComponent"), "Generated class name mismatch")
     assertTrue(
-      content.contains(
-        "fun provideString(extras: androidx.lifecycle.viewmodel.CreationExtras): kotlin.String"
-      ),
-      "Provides method missing",
-    )
-    assertTrue(
-      content.contains(
-        "fun provideSampleViewModel(extras: androidx.lifecycle.viewmodel.CreationExtras): SampleViewModel"
-      ),
-      "ViewModel provision missing",
+      content.contains("internal val subcomponents: List<KatanaSubcomponent> = listOf("),
+      "Root component should aggregate generated subcomponents",
     )
 
-    // Verify inject implementation
+    // Verify inject implementation delegates through subcomponents with component-aware extras
     assertTrue(
       content.contains("override fun <T : Any> inject(clazz: KClass<T>): T"),
       "inject method missing",
     )
     assertTrue(
-      content.contains(
-        "SampleService::class -> provideSampleService(androidx.lifecycle.viewmodel.CreationExtras.Empty) as T"
-      ),
-      "inject missing SampleService",
-    )
-    assertTrue(
-      content.contains(
-        "String::class -> provideString(androidx.lifecycle.viewmodel.CreationExtras.Empty) as T"
-      ),
-      "inject missing String",
+      content.contains("owner.provide(key, componentExtras(CreationExtras.Empty)) as T"),
+      "inject should delegate through component-aware extras",
     )
 
     // Verify KatanaApp wrapper
@@ -171,7 +159,7 @@ class KatanaProcessorTest {
       "KatanaApp wrapper signature missing",
     )
     assertTrue(
-      content.contains("val config = remember { getKatanaSavedStateConfiguration() }"),
+      content.contains("val config = remember { getKatanaSavedStateConfiguration(component) }"),
       "KatanaApp wrapper missing saved state configuration",
     )
     assertTrue(
@@ -218,7 +206,10 @@ class KatanaProcessorTest {
             interface ViewModelFactoryProvider {
             fun <T : androidx.lifecycle.ViewModel> getFactory(modelClass: KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): androidx.lifecycle.ViewModelProvider.Factory
         }
-            object KatanaCreationExtras { val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {} }
+            object KatanaCreationExtras {
+                val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val COMPONENT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<KatanaComponent> {}
+            }
             @Suppress("UNCHECKED_CAST")
             fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
                 return component.inject(modelClass as KClass<Any>) as T
@@ -236,6 +227,7 @@ class KatanaProcessorTest {
         @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
         annotation class Composable
         fun <T> remember(calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
         """
           .trimIndent(),
       )
@@ -333,7 +325,10 @@ class KatanaProcessorTest {
       }
 
     val result = compilation.compile()
-    assertEquals(KotlinCompilation.ExitCode.COMPILATION_ERROR, result.exitCode)
+    assertTrue(
+      result.exitCode != KotlinCompilation.ExitCode.OK,
+      "Expected missing dependency compilation failure, got ${result.exitCode}",
+    )
 
     val output = outputStream.toString()
     assertTrue(

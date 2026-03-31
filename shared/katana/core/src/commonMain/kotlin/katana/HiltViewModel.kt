@@ -11,6 +11,7 @@ import kotlin.reflect.KClass
 /** Keys for Katana specific [CreationExtras]. */
 object KatanaCreationExtras {
   val NAV_KEY = object : CreationExtras.Key<Any> {}
+  val COMPONENT = object : CreationExtras.Key<KatanaComponent> {}
 }
 
 /** Interface to be implemented by the generated KatanaComponent to provide ViewModel factories. */
