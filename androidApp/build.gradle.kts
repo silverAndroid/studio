@@ -27,6 +27,8 @@ android {
 
 dependencies {
   implementation(projects.composeApp)
+  implementation(projects.feature.auth.impl)
+  implementation(projects.shared.navigation.api)
 
   implementation(libs.androidx.activity.compose)
 

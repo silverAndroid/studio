@@ -8,6 +8,7 @@ plugins {
   alias(libs.plugins.composeCompiler)
   alias(libs.plugins.composeMultiplatform)
   alias(libs.plugins.kotlinMultiplatform)
+  alias(libs.plugins.kotlinSerialization)
   alias(libs.plugins.ksp)
   alias(libs.plugins.roborazzi)
 }
@@ -43,8 +44,7 @@ kotlin {
         implementation(projects.shared)
         implementation(projects.shared.components.button.ui)
         implementation(projects.shared.components.ui)
-        implementation(projects.shared.di.annotations)
-        implementation(projects.shared.di.runtime)
+        implementation(projects.shared.katana.core)
         implementation(projects.shared.navigation.api)
 
         implementation(libs.compose.components.resources)
@@ -54,6 +54,11 @@ kotlin {
         implementation(libs.compose.ui)
         implementation(libs.compose.uiToolingPreview)
 
+        implementation(project.dependencies.platform(libs.supabase.bom))
+        implementation(libs.supabase.auth)
+
+        implementation(libs.androidx.lifecycle.viewmodelCompose)
+        implementation(libs.ktor.client)
         implementation(libs.navigation3.ui)
       }
     }
@@ -73,15 +78,12 @@ kotlin {
   }
 }
 
-dependencies { add("kspCommonMainMetadata", projects.shared.di.compiler) }
-
-tasks
-  .matching {
-    it.name.startsWith("compileKotlin") ||
-      it.name == "compileAndroidMain" ||
-      it.name == "compileCommonMainKotlinMetadata"
-  }
-  .configureEach { dependsOn("kspCommonMainKotlinMetadata") }
+dependencies {
+  add("kspAndroid", projects.shared.katana.compiler)
+  add("kspCommonMainMetadata", projects.shared.katana.compiler)
+  add("kspIosArm64", projects.shared.katana.compiler)
+  add("kspIosSimulatorArm64", projects.shared.katana.compiler)
+}
 
 if (enableScreenshots.get()) {
   roborazzi {

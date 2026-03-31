@@ -29,17 +29,17 @@ import dev.rururu.cops.icons.ImportContactsIcon
 import dev.rururu.cops.shared.components.button.ui.ChunkyButton
 import dev.rururu.cops.shared.components.ui.COpsTheme
 import dev.rururu.cops.shared.components.ui.chunkyStyle
+import dev.rururu.cops.shared.navigation.api.AuthRoute
+import katana.Screen
+import katana.katanaViewModel
 
 @Composable
-fun AuthScreen(
-  modifier: Modifier = Modifier,
-  onGoogleSignInClick: () -> Unit = {},
-  onAppleSignInClick: () -> Unit = {},
-) {
+@Screen(navKey = AuthRoute::class)
+fun AuthScreen(modifier: Modifier = Modifier, viewModel: AuthViewModel = katanaViewModel()) {
   AuthScreenContent(
     modifier = modifier.safeContentPadding(),
-    onGoogleSignInClick = onGoogleSignInClick,
-    onAppleSignInClick = onAppleSignInClick,
+    onGoogleSignInClick = viewModel::onGoogleSignInClick,
+    onAppleSignInClick = viewModel::onAppleSignInClick,
   )
 }
 
