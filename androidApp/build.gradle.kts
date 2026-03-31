@@ -30,6 +30,9 @@ dependencies {
   implementation(projects.feature.auth.impl)
   implementation(projects.shared.navigation.api)
 
+  implementation(project.dependencies.platform(libs.supabase.bom))
+  implementation(libs.supabase.auth)
+
   implementation(libs.androidx.activity.compose)
 
   debugImplementation(libs.compose.uiTooling)

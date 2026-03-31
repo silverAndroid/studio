@@ -34,6 +34,10 @@ class ModuleAggregationTest {
       object KatanaCreationExtras {
           val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
           val COMPONENT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<KatanaComponent> {}
+          val APPLICATION_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+          val ACTIVITY_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+          val ACTIVITY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+          val ANDROID_ENTRY_INSTANCE = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
       }
       @Suppress("UNCHECKED_CAST")
       fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
@@ -410,6 +414,128 @@ class ModuleAggregationTest {
         "(extras[KatanaCreationExtras.COMPONENT] as KatanaComponent).inject(io.github.jan.supabase.SupabaseClient::class)"
       ),
       "Expected generated cross-module fallback injection for SupabaseClient. Content:\n$content",
+    )
+  }
+
+  @Test
+  fun `test android entry point injection generation`() {
+    val source =
+      SourceFile.kotlin(
+        "EntryPointCode.kt",
+        """
+        package katana.app
+        import katana.*
+
+        @Inject
+        class Logger @Inject constructor()
+
+        @KatanaAndroidEntryPoint
+        class MainActivity {
+          @Inject lateinit var logger: Logger
+        }
+
+        @KatanaApp
+        @androidx.compose.runtime.Composable
+        fun MyApp() {}
+        """
+          .trimIndent(),
+      )
+
+    val androidContextFake =
+      SourceFile.kotlin(
+        "AndroidContextFake.kt",
+        """
+        package android.content
+        open class Context
+        """
+          .trimIndent(),
+      )
+
+    val androidActivityFake =
+      SourceFile.kotlin(
+        "AndroidActivityFake.kt",
+        """
+        package android.app
+        open class Activity : android.content.Context() {
+          val applicationContext: android.content.Context = android.content.Context()
+        }
+        """
+          .trimIndent(),
+      )
+
+    val nav3Fakes =
+      SourceFile.kotlin(
+        "Nav3Fakes.kt",
+        """
+        package androidx.navigation3.runtime
+        interface NavKey
+        class SavedStateConfiguration
+        class NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {
+            val size: Int get() = delegate.size
+            fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }
+        }
+        interface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }
+        class PolymorphicModuleBuilder<T> { fun <S : T> subclass(clazz: kotlin.reflect.KClass<*>, serializer: Any) {} }
+        fun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()
+        """
+          .trimIndent(),
+      )
+
+    val nav3UiFakes =
+      SourceFile.kotlin(
+        "Nav3UiFakes.kt",
+        """
+        package androidx.navigation3.ui
+        import androidx.compose.runtime.Composable
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.EntryProviderScope
+        import androidx.navigation3.runtime.NavKey
+        @Composable
+        fun NavDisplay(backStack: NavBackStack<NavKey>, onBack: () -> Unit, entryProvider: (NavKey) -> Any) {}
+        fun entryProvider(block: EntryProviderScope<NavKey>.() -> Unit): EntryProviderScope<NavKey>.() -> Unit = block
+        """
+          .trimIndent(),
+      )
+
+    val compilation =
+      KotlinCompilation().apply {
+        sources =
+          listOf(
+            source,
+            androidContextFake,
+            androidActivityFake,
+            hiltFakes,
+            composeFakes,
+            nav3Fakes,
+            nav3UiFakes,
+          )
+        inheritClassPath = true
+        jvmTarget = "11"
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+
+    val generatedSubcomponent =
+      compilation.kspSourcesDir.walkTopDown().find {
+        it.name.startsWith("KatanaSubcomponent_") && it.extension == "kt"
+      }
+    assertTrue(generatedSubcomponent != null, "Expected generated subcomponent")
+    val content = generatedSubcomponent.readText()
+
+    assertTrue(
+      content.contains(
+        "override fun injectAndroidEntry(entryClassName: String, target: Any, extras: CreationExtras)"
+      ),
+      "Expected generated android entrypoint injection method",
+    )
+    assertTrue(
+      content.contains("entry.logger = provide(\"katana.app.Logger\", extras) as Logger"),
+      "Expected generated member assignment for @Inject property",
     )
   }
 

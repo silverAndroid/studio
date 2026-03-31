@@ -1,6 +1,7 @@
 package katana.processor
 
 import com.google.devtools.ksp.getDeclaredFunctions
+import com.google.devtools.ksp.getDeclaredProperties
 import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.Dependencies
 import com.google.devtools.ksp.processing.KSPLogger
@@ -35,6 +36,24 @@ class KatanaProcessor(
     val viewModelQualifiedName: String,
     val viewModelSimpleName: String,
     val isFunction: Boolean,
+  )
+
+  data class BindingKey(val type: String, val qualifier: String?) {
+    fun asStorageKey(): String = if (qualifier.isNullOrBlank()) type else "$type|$qualifier"
+  }
+
+  data class AndroidEntryPointInfo(
+    val packageName: String,
+    val className: String,
+    val qualifiedName: String,
+    val injectableProperties: List<InjectablePropertyInfo>,
+  )
+
+  data class InjectablePropertyInfo(
+    val propertyName: String,
+    val typeQualifiedName: String,
+    val typeSimpleName: String,
+    val qualifier: String?,
   )
 
   data class SubcomponentDescriptor(
@@ -83,12 +102,14 @@ class KatanaProcessor(
 
     val sourceModuleId = inferSourceModuleId(resolver)
     val localScreens = validateAndCollectScreens(screens, viewModels)
+    val androidEntryPoints = collectAndroidEntryPoints(resolver)
 
     val localProviderKeys = getProvidedTypes(modules)
     val externalProviderKeys =
       getAggregatedMetadata(resolver) { warning -> logger.warn(warning) }
         .subcomponents
         .flatMap { it.exportedProviderKeys }
+        .mapNotNull { parseBindingKey(it) }
         .toSet()
     validateGraph(
       injectedClasses,
@@ -96,6 +117,7 @@ class KatanaProcessor(
       localProviderKeys,
       externalProviderKeys,
       localScreens,
+      androidEntryPoints,
     )
 
     val localDescriptor =
@@ -112,13 +134,19 @@ class KatanaProcessor(
             injectedClasses = injectedClasses,
             viewModels = viewModels,
             screens = localScreens,
+            androidEntryPoints = androidEntryPoints,
           )
         SubcomponentDescriptor(
           sourceModuleId = sourceModuleId,
           sourceMetadata = "local",
           subcomponentQualifiedName = subcomponentFqcn,
           exportedProviderKeys =
-            (localProviderKeys + injectedClasses.mapNotNull { it.qualifiedName?.asString() })
+            (localProviderKeys +
+                injectedClasses.mapNotNull {
+                  it.qualifiedName?.asString()?.let { type ->
+                    BindingKey(type, null).asStorageKey()
+                  }
+                })
               .distinct()
               .sorted(),
           exportedViewModelKeys =
@@ -135,10 +163,26 @@ class KatanaProcessor(
 
     if (katanaApps.isNotEmpty()) {
       val aggregated = getAggregatedMetadata(resolver, reportError)
-      val descriptors =
+      val allDescriptors =
         (aggregated.subcomponents + listOfNotNull(localDescriptor))
           .distinctBy { it.subcomponentQualifiedName }
           .sortedBy { "${it.sourceModuleId}:${it.subcomponentQualifiedName}" }
+
+      val descriptors =
+        allDescriptors.filter { descriptor ->
+          descriptor == localDescriptor ||
+            resolver.getClassDeclarationByName(
+              resolver.getKSNameFromString(descriptor.subcomponentQualifiedName)
+            ) != null
+        }
+
+      allDescriptors
+        .filterNot { it in descriptors }
+        .forEach { skipped ->
+          logger.warn(
+            "[Katana] Skipping aggregated subcomponent '${skipped.subcomponentQualifiedName}' because it is not resolvable on the current compilation classpath."
+          )
+        }
 
       validateDescriptorConflicts(descriptors, reportError)
 
@@ -234,7 +278,7 @@ class KatanaProcessor(
             logger.error(message, function)
             throw KatanaProcessorException(message)
           }
-          keys.add(returnType)
+          keys.add(BindingKey(returnType, findQualifier(function)).asStorageKey())
         }
       }
     }
@@ -245,14 +289,25 @@ class KatanaProcessor(
     injectedClasses: List<KSClassDeclaration>,
     viewModels: List<KSClassDeclaration>,
     providedTypes: Set<String>,
-    externalProviderKeys: Set<String>,
+    externalProviderKeys: Set<BindingKey>,
     screenInfos: List<ScreenInfo>,
+    androidEntryPoints: List<AndroidEntryPointInfo>,
   ) {
     val localInjectables =
-      (injectedClasses + viewModels).mapNotNull { it.qualifiedName?.asString() }.toSet()
+      (injectedClasses + viewModels)
+        .mapNotNull { it.qualifiedName?.asString()?.let { type -> BindingKey(type, null) } }
+        .toSet()
+
+    val parsedProvidedTypes = providedTypes.mapNotNull(::parseBindingKey).toSet()
 
     injectedClasses.forEach {
-      validateConstructor(it, providedTypes, externalProviderKeys, screenInfos, localInjectables)
+      validateConstructor(
+        it,
+        parsedProvidedTypes,
+        externalProviderKeys,
+        screenInfos,
+        localInjectables,
+      )
     }
 
     viewModels.forEach { vm ->
@@ -276,7 +331,30 @@ class KatanaProcessor(
         throw KatanaProcessorException(message)
       }
 
-      validateConstructor(vm, providedTypes, externalProviderKeys, screenInfos, localInjectables)
+      validateConstructor(
+        vm,
+        parsedProvidedTypes,
+        externalProviderKeys,
+        screenInfos,
+        localInjectables,
+      )
+    }
+
+    androidEntryPoints.forEach { entryPoint ->
+      entryPoint.injectableProperties.forEach { property ->
+        val bindingKey = BindingKey(property.typeQualifiedName, property.qualifier)
+        if (
+          !parsedProvidedTypes.contains(bindingKey) &&
+            !externalProviderKeys.contains(bindingKey) &&
+            !localInjectables.contains(bindingKey) &&
+            !localInjectables.contains(BindingKey(property.typeQualifiedName, null))
+        ) {
+          val message =
+            "[Katana] Missing binding for @Inject property '${entryPoint.qualifiedName}.${property.propertyName}' (${property.typeQualifiedName})${property.qualifier?.let { " qualified by '$it'" } ?: ""}."
+          logger.error(message)
+          throw KatanaProcessorException(message)
+        }
+      }
     }
   }
 
@@ -368,10 +446,10 @@ class KatanaProcessor(
 
   private fun validateConstructor(
     ksClass: KSClassDeclaration,
-    providedTypes: Set<String>,
-    externalProviderKeys: Set<String>,
+    providedTypes: Set<BindingKey>,
+    externalProviderKeys: Set<BindingKey>,
     screenInfos: List<ScreenInfo>,
-    localInjectables: Set<String>,
+    localInjectables: Set<BindingKey>,
   ) {
     ksClass.primaryConstructor?.parameters?.forEach { param ->
       val paramType = param.type.resolve()
@@ -382,32 +460,42 @@ class KatanaProcessor(
         throw KatanaProcessorException(message)
       }
       val qualified = paramType.declaration.qualifiedName?.asString()
+      val paramQualifier = findQualifier(param)
       val isNavKey =
         screenInfos.any {
           it.viewModelQualifiedName == ksClass.qualifiedName?.asString() &&
             it.navKeyQualifiedName == qualified
         }
-      if (
-        qualified != null &&
-          !providedTypes.contains(qualified) &&
-          !externalProviderKeys.contains(qualified) &&
-          !localInjectables.contains(qualified) &&
-          !isNavKey
-      ) {
-        val message = buildString {
-          append("\n[Katana] Dependency injection error!\n")
-          append("----------------------------------------------------------------\n")
-          append("Type '$qualified' is required by '${ksClass.qualifiedName?.asString()}'\n")
-          append(
-            "but it is not provided by local @Module/@Inject bindings in this feature subcomponent.\n\n"
-          )
-          append("Fix options:\n")
-          append("1. Add an @Inject class for '$qualified' in this module.\n")
-          append("2. Add a @Provides method for '$qualified' in a local @Module.\n")
-          append("----------------------------------------------------------------\n")
+      if (qualified != null) {
+        val qualifiedKey = BindingKey(qualified, paramQualifier)
+        val fallbackKey = BindingKey(qualified, null)
+        if (
+          !providedTypes.contains(qualifiedKey) &&
+            !externalProviderKeys.contains(qualifiedKey) &&
+            !providedTypes.contains(fallbackKey) &&
+            !externalProviderKeys.contains(fallbackKey) &&
+            !localInjectables.contains(fallbackKey) &&
+            !isNavKey
+        ) {
+          val message = buildString {
+            append("\n[Katana] Dependency injection error!\n")
+            append("----------------------------------------------------------------\n")
+            append("Type '$qualified' is required by '${ksClass.qualifiedName?.asString()}'")
+            if (!paramQualifier.isNullOrBlank()) {
+              append(" with qualifier '$paramQualifier'")
+            }
+            append("\n")
+            append(
+              "but it is not provided by local @Module/@Inject bindings in this feature subcomponent.\n\n"
+            )
+            append("Fix options:\n")
+            append("1. Add an @Inject class for '$qualified' in this module.\n")
+            append("2. Add a @Provides method for '$qualified' in a local @Module.\n")
+            append("----------------------------------------------------------------\n")
+          }
+          logger.error(message, ksClass)
+          throw KatanaProcessorException(message)
         }
-        logger.error(message, ksClass)
-        throw KatanaProcessorException(message)
       }
     }
   }
@@ -418,6 +506,7 @@ class KatanaProcessor(
     injectedClasses: List<KSClassDeclaration>,
     viewModels: List<KSClassDeclaration>,
     screens: List<ScreenInfo>,
+    androidEntryPoints: List<AndroidEntryPointInfo>,
   ): String {
     val packageName = "katana.generated"
     val className = "KatanaSubcomponent_${sourceModuleId.hashCode().absoluteValue.toString(16)}"
@@ -445,13 +534,13 @@ class KatanaProcessor(
         .toMap()
 
     val providerByReturnType =
-      linkedMapOf<String, Pair<KSClassDeclaration, KSFunctionDeclaration>>()
+      linkedMapOf<BindingKey, Pair<KSClassDeclaration, KSFunctionDeclaration>>()
     modules.forEach { module ->
       module.getDeclaredFunctions().forEach { fn ->
         if (fn.getAnnotationsByType("katana.Provides").any()) {
           val returnType = fn.returnType?.resolve()?.declaration?.qualifiedName?.asString()
           if (returnType != null) {
-            providerByReturnType[returnType] = module to fn
+            providerByReturnType[BindingKey(returnType, findQualifier(fn))] = module to fn
           }
         }
       }
@@ -479,14 +568,36 @@ class KatanaProcessor(
       )
       writer.write("\n")
 
+      val generatedImports = linkedSetOf<String>()
       (modules + injectedClasses + viewModels).forEach { decl ->
-        writer.write("import ${decl.qualifiedName?.asString()}\n")
+        decl.qualifiedName?.asString()?.let { generatedImports += it }
       }
       screens.forEach { screen ->
-        writer.write("import ${screen.packageName}.${screen.name}\n")
-        writer.write("import ${screen.navKeyQualifiedName}\n")
+        generatedImports += "${screen.packageName}.${screen.name}"
+        generatedImports += screen.navKeyQualifiedName
       }
+      androidEntryPoints.forEach { entryPoint ->
+        generatedImports += entryPoint.qualifiedName
+        entryPoint.injectableProperties.forEach { property ->
+          generatedImports += property.typeQualifiedName
+        }
+      }
+      generatedImports.forEach { fqcn -> writer.write("import $fqcn\n") }
       writer.write("\n")
+
+      val hasAndroidDependencies =
+        androidEntryPoints.isNotEmpty() ||
+          modules.any { module ->
+            module.getDeclaredFunctions().any { fn ->
+              fn.parameters.any { param ->
+                val paramFqcn = param.type.resolve().declaration.qualifiedName?.asString()
+                paramFqcn == "android.content.Context" || paramFqcn == "android.app.Activity"
+              }
+            }
+          } ||
+          providerByReturnType.keys.any { key ->
+            key.type == "android.content.Context" || key.type == "android.app.Activity"
+          }
 
       writer.write("class $className : KatanaSubcomponent {\n")
       writer.write("    override val sourceModuleId: String = \"$sourceModuleId\"\n\n")
@@ -507,8 +618,62 @@ class KatanaProcessor(
             val fnName = fn.simpleName.asString()
             val returnType = fn.returnType?.resolve()?.declaration?.qualifiedName?.asString()
             if (returnType != null) {
+              val providerParams =
+                fn.parameters.joinToString(", ") { param ->
+                  val resolved = param.type.resolve()
+                  val paramFqcn = resolved.declaration.qualifiedName?.asString()
+                  val paramSimple = resolved.declaration.simpleName.asString()
+                  val paramQualifier = findQualifier(param)
+                  when {
+                    paramFqcn == "android.content.Context" &&
+                      paramQualifier == "katana.ApplicationContext" ->
+                      "extras[KatanaCreationExtras.APPLICATION_CONTEXT] as $paramFqcn"
+
+                    paramFqcn == "android.content.Context" &&
+                      paramQualifier == "katana.ActivityContext" ->
+                      "extras[KatanaCreationExtras.ACTIVITY_CONTEXT] as $paramFqcn"
+
+                    paramFqcn == "android.app.Activity" ->
+                      "extras[KatanaCreationExtras.ACTIVITY] as $paramFqcn"
+
+                    paramFqcn != null &&
+                      providerByReturnType.containsKey(BindingKey(paramFqcn, paramQualifier)) -> {
+                      val providerFn =
+                        providerByReturnType
+                          .getValue(BindingKey(paramFqcn, paramQualifier))
+                          .second
+                          .simpleName
+                          .asString()
+                      "$providerFn(extras)"
+                    }
+
+                    paramFqcn != null &&
+                      providerByReturnType.containsKey(BindingKey(paramFqcn, null)) -> {
+                      val providerFn =
+                        providerByReturnType
+                          .getValue(BindingKey(paramFqcn, null))
+                          .second
+                          .simpleName
+                          .asString()
+                      "$providerFn(extras)"
+                    }
+
+                    paramFqcn != null && injectableByFqcn.containsKey(paramFqcn) ->
+                      "provide$paramSimple(extras)"
+
+                    paramFqcn != null ->
+                      "(extras[KatanaCreationExtras.COMPONENT] as KatanaComponent).inject($paramFqcn::class)"
+
+                    else -> {
+                      val message =
+                        "[Katana] Unable to resolve @Provides parameter type for '${module.qualifiedName?.asString()}.${fn.simpleName.asString()}'."
+                      logger.error(message, fn)
+                      throw KatanaProcessorException(message)
+                    }
+                  }
+                }
               writer.write(
-                "    private fun $fnName(extras: CreationExtras): $returnType = $varName.$fnName()\n"
+                "    private fun $fnName(extras: CreationExtras): $returnType = $varName.$fnName($providerParams)\n"
               )
             }
           }
@@ -524,15 +689,32 @@ class KatanaProcessor(
             val resolved = param.type.resolve()
             val paramFqcn = resolved.declaration.qualifiedName?.asString()
             val paramSimple = resolved.declaration.simpleName.asString()
+            val paramQualifier = findQualifier(param)
             val navForVm =
               screens.find { it.viewModelQualifiedName == klass.qualifiedName?.asString() }
             when {
               navForVm != null && paramFqcn == navForVm.navKeyQualifiedName ->
                 "extras.get(KatanaCreationExtras.NAV_KEY) as $paramSimple"
 
-              paramFqcn != null && providerByReturnType.containsKey(paramFqcn) -> {
+              paramFqcn != null &&
+                providerByReturnType.containsKey(BindingKey(paramFqcn, paramQualifier)) -> {
                 val providerFn =
-                  providerByReturnType.getValue(paramFqcn).second.simpleName.asString()
+                  providerByReturnType
+                    .getValue(BindingKey(paramFqcn, paramQualifier))
+                    .second
+                    .simpleName
+                    .asString()
+                "$providerFn(extras)"
+              }
+
+              paramFqcn != null &&
+                providerByReturnType.containsKey(BindingKey(paramFqcn, null)) -> {
+                val providerFn =
+                  providerByReturnType
+                    .getValue(BindingKey(paramFqcn, null))
+                    .second
+                    .simpleName
+                    .asString()
                 "$providerFn(extras)"
               }
 
@@ -556,7 +738,10 @@ class KatanaProcessor(
       }
 
       val providerKeys =
-        (providerByReturnType.keys + injectedClasses.mapNotNull { it.qualifiedName?.asString() })
+        (providerByReturnType.keys.map { it.asStorageKey() } +
+            injectedClasses.mapNotNull {
+              it.qualifiedName?.asString()?.let { type -> BindingKey(type, null).asStorageKey() }
+            })
           .distinct()
           .sorted()
       val viewModelKeys = viewModels.mapNotNull { it.qualifiedName?.asString() }.distinct().sorted()
@@ -569,11 +754,45 @@ class KatanaProcessor(
       writer.write(
         "    override fun provide(typeKey: String, extras: CreationExtras): Any = when (typeKey) {\n"
       )
+      if (hasAndroidDependencies) {
+        if (
+          !providerByReturnType.containsKey(
+            BindingKey("android.content.Context", "katana.ApplicationContext")
+          )
+        ) {
+          writer.write(
+            "        \"android.content.Context|katana.ApplicationContext\" -> extras[KatanaCreationExtras.APPLICATION_CONTEXT] as Any\n"
+          )
+        }
+        if (
+          !providerByReturnType.containsKey(
+            BindingKey("android.content.Context", "katana.ActivityContext")
+          )
+        ) {
+          writer.write(
+            "        \"android.content.Context|katana.ActivityContext\" -> extras[KatanaCreationExtras.ACTIVITY_CONTEXT] as Any\n"
+          )
+        }
+        if (!providerByReturnType.containsKey(BindingKey("android.content.Context", null))) {
+          writer.write(
+            "        \"android.content.Context\" -> extras[KatanaCreationExtras.APPLICATION_CONTEXT] as Any\n"
+          )
+        }
+        if (!providerByReturnType.containsKey(BindingKey("android.app.Activity", null))) {
+          writer.write(
+            "        \"android.app.Activity\" -> extras[KatanaCreationExtras.ACTIVITY] as Any\n"
+          )
+        }
+      }
       providerByReturnType.forEach { (key, value) ->
-        writer.write("        \"$key\" -> ${value.second.simpleName.asString()}(extras)\n")
+        writer.write(
+          "        \"${key.asStorageKey()}\" -> ${value.second.simpleName.asString()}(extras)\n"
+        )
       }
       injectedClasses.forEach { injected ->
-        val key = injected.qualifiedName?.asString() ?: return@forEach
+        val key =
+          injected.qualifiedName?.asString()?.let { BindingKey(it, null).asStorageKey() }
+            ?: return@forEach
         writer.write("        \"$key\" -> provide${injected.simpleName.asString()}(extras)\n")
       }
       writer.write(
@@ -593,9 +812,31 @@ class KatanaProcessor(
         writer.write("        \"$key\" -> object : ViewModelProvider.Factory {\n")
         writer.write("            @Suppress(\"UNCHECKED_CAST\")\n")
         writer.write(
-          "            override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T {\n"
+          "            override fun <T : ViewModel> create(modelClass: KClass<T>, creationExtras: CreationExtras): T {\n"
         )
-        writer.write("                return provide$simple(extras) as T\n")
+        writer.write(
+          "                val scopedExtras = androidx.lifecycle.viewmodel.MutableCreationExtras(extras).apply {\n"
+        )
+        writer.write(
+          "                    set(katana.KatanaCreationExtras.COMPONENT, extras[katana.KatanaCreationExtras.COMPONENT] ?: creationExtras[katana.KatanaCreationExtras.COMPONENT] ?: error(\"Missing Katana component in CreationExtras\"))\n"
+        )
+        writer.write(
+          "                    creationExtras[katana.KatanaCreationExtras.NAV_KEY]?.let { set(katana.KatanaCreationExtras.NAV_KEY, it) }\n"
+        )
+        writer.write(
+          "                    creationExtras[katana.KatanaCreationExtras.APPLICATION_CONTEXT]?.let { set(katana.KatanaCreationExtras.APPLICATION_CONTEXT, it) }\n"
+        )
+        writer.write(
+          "                    creationExtras[katana.KatanaCreationExtras.ACTIVITY_CONTEXT]?.let { set(katana.KatanaCreationExtras.ACTIVITY_CONTEXT, it) }\n"
+        )
+        writer.write(
+          "                    creationExtras[katana.KatanaCreationExtras.ACTIVITY]?.let { set(katana.KatanaCreationExtras.ACTIVITY, it) }\n"
+        )
+        writer.write(
+          "                    creationExtras[katana.KatanaCreationExtras.ANDROID_ENTRY_INSTANCE]?.let { set(katana.KatanaCreationExtras.ANDROID_ENTRY_INSTANCE, it) }\n"
+        )
+        writer.write("                }\n")
+        writer.write("                return provide$simple(scopedExtras) as T\n")
         writer.write("            }\n")
         writer.write("        }\n")
       }
@@ -624,6 +865,25 @@ class KatanaProcessor(
         .forEach { (simpleName, _) ->
           writer.write("        builder.subclass($simpleName::class, $simpleName.serializer())\n")
         }
+      writer.write("    }\n\n")
+
+      writer.write(
+        "    override fun injectAndroidEntry(entryClassName: String, target: Any, extras: CreationExtras) {\n"
+      )
+      writer.write("        when (entryClassName) {\n")
+      androidEntryPoints.forEach { entryPoint ->
+        writer.write("            \"${entryPoint.qualifiedName}\" -> {\n")
+        writer.write("                val entry = target as ${entryPoint.className}\n")
+        entryPoint.injectableProperties.forEach { property ->
+          val bindingKey = BindingKey(property.typeQualifiedName, property.qualifier).asStorageKey()
+          writer.write(
+            "                entry.${property.propertyName} = provide(\"$bindingKey\", extras) as ${property.typeSimpleName}\n"
+          )
+        }
+        writer.write("            }\n")
+      }
+      writer.write("            else -> Unit\n")
+      writer.write("        }\n")
       writer.write("    }\n\n")
 
       writer.write("    companion object {\n")
@@ -717,6 +977,26 @@ class KatanaProcessor(
         "    private fun componentExtras(base: CreationExtras): CreationExtras = MutableCreationExtras(base).apply { set(KatanaCreationExtras.COMPONENT, this@$className) }\n\n"
       )
 
+      writer.write(
+        "    fun injectAndroidEntry(target: Any, extras: CreationExtras = CreationExtras.Empty) {\n"
+      )
+      writer.write("        val entryClassName = target::class.qualifiedName ?: return\n")
+      writer.write("        val scopedExtras = componentExtras(extras)\n")
+      writer.write(
+        "        subcomponents.forEach { it.injectAndroidEntry(entryClassName, target, scopedExtras) }\n"
+      )
+      writer.write("    }\n\n")
+
+      writer.write(
+        "    fun createAndroidEntryExtras(applicationContext: Any, activityContext: Any, activity: Any, entryInstance: Any = activity): CreationExtras = MutableCreationExtras().apply {\n"
+      )
+      writer.write("        set(KatanaCreationExtras.COMPONENT, this@$className)\n")
+      writer.write("        set(KatanaCreationExtras.ACTIVITY, activity)\n")
+      writer.write("        set(KatanaCreationExtras.ACTIVITY_CONTEXT, activityContext)\n")
+      writer.write("        set(KatanaCreationExtras.APPLICATION_CONTEXT, applicationContext)\n")
+      writer.write("        set(KatanaCreationExtras.ANDROID_ENTRY_INSTANCE, entryInstance)\n")
+      writer.write("    }\n\n")
+
       writer.write("    fun registerEntries(scope: EntryProviderScope<NavKey>) {\n")
       writer.write("        subcomponents.forEach { it.registerEntries(scope, this) }\n")
       writer.write("    }\n\n")
@@ -776,8 +1056,12 @@ class KatanaProcessor(
         if (signature == KatanaAppSignature.INVALID) return@forEach
 
         writer.write("@Composable\n")
-        writer.write("fun Katana_$appName(vararg initialBackStack: NavKey) {\n")
-        writer.write("    val component = remember { $className() }\n")
+        writer.write("fun rememberKatanaComponent(): $className = remember { $className() }\n\n")
+
+        writer.write("@Composable\n")
+        writer.write(
+          "fun Katana_$appName(component: $className = rememberKatanaComponent(), vararg initialBackStack: NavKey) {\n"
+        )
         writer.write("    val config = remember { getKatanaSavedStateConfiguration(component) }\n")
         writer.write("    val backStack = rememberNavBackStack(config, *initialBackStack)\n")
         writer.write("    component.Provide {\n")
@@ -991,6 +1275,16 @@ class KatanaProcessor(
     return raw.split(',').map { it.trim().removeSurrounding("\"") }.filter { it.isNotBlank() }
   }
 
+  private fun parseBindingKey(raw: String): BindingKey? {
+    val trimmed = raw.trim()
+    if (trimmed.isBlank()) return null
+    val parts = trimmed.split('|', limit = 2)
+    val type = parts.firstOrNull()?.trim().orEmpty()
+    if (type.isBlank()) return null
+    val qualifier = parts.getOrNull(1)?.trim()?.ifBlank { null }
+    return BindingKey(type = type, qualifier = qualifier)
+  }
+
   private fun parseScreens(raw: String): List<ScreenInfo> {
     if (raw.isBlank()) return emptyList()
     val regex =
@@ -1094,6 +1388,51 @@ class KatanaProcessor(
       writer.flush()
     }
   }
+
+  private fun collectAndroidEntryPoints(resolver: Resolver): List<AndroidEntryPointInfo> =
+    resolver
+      .getSymbolsWithAnnotation("katana.KatanaAndroidEntryPoint")
+      .filterIsInstance<KSClassDeclaration>()
+      .filter { it.validate() }
+      .map { declaration ->
+        val injectableProperties =
+          declaration
+            .getDeclaredProperties()
+            .filter { property ->
+              property.isMutable && property.getAnnotationsByType("katana.Inject").any()
+            }
+            .map { property ->
+              val resolved = property.type.resolve()
+              val typeQualifiedName = resolved.declaration.qualifiedName?.asString()
+              if (typeQualifiedName == null) {
+                val message =
+                  "[Katana] Unresolved @Inject property type '${property.simpleName.asString()}' in '${declaration.qualifiedName?.asString()}'."
+                logger.error(message, property)
+                throw KatanaProcessorException(message)
+              }
+              InjectablePropertyInfo(
+                propertyName = property.simpleName.asString(),
+                typeQualifiedName = typeQualifiedName,
+                typeSimpleName = resolved.declaration.simpleName.asString(),
+                qualifier = findQualifier(property),
+              )
+            }
+            .toList()
+        AndroidEntryPointInfo(
+          packageName = declaration.packageName.asString(),
+          className = declaration.simpleName.asString(),
+          qualifiedName = declaration.qualifiedName?.asString().orEmpty(),
+          injectableProperties = injectableProperties,
+        )
+      }
+      .toList()
+
+  private fun findQualifier(symbol: KSAnnotated): String? =
+    symbol.annotations.firstNotNullOfOrNull { annotation ->
+      val annotationType = annotation.annotationType.resolve().declaration as? KSClassDeclaration
+      val isQualifier = annotationType?.getAnnotationsByType("katana.Qualifier")?.any() == true
+      if (isQualifier) annotationType.qualifiedName?.asString() else null
+    }
 
   private fun KSAnnotated.getAnnotationsByType(qualifiedName: String): Sequence<KSAnnotation> =
     annotations.filter {

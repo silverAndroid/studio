@@ -12,6 +12,10 @@ import kotlin.reflect.KClass
 object KatanaCreationExtras {
   val NAV_KEY = object : CreationExtras.Key<Any> {}
   val COMPONENT = object : CreationExtras.Key<KatanaComponent> {}
+  val APPLICATION_CONTEXT = object : CreationExtras.Key<Any> {}
+  val ACTIVITY_CONTEXT = object : CreationExtras.Key<Any> {}
+  val ACTIVITY = object : CreationExtras.Key<Any> {}
+  val ANDROID_ENTRY_INSTANCE = object : CreationExtras.Key<Any> {}
 }
 
 /** Interface to be implemented by the generated KatanaComponent to provide ViewModel factories. */

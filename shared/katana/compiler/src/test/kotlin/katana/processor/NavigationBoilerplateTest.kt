@@ -31,6 +31,10 @@ class NavigationBoilerplateTest {
       object KatanaCreationExtras {
           val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
           val COMPONENT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<KatanaComponent> {}
+          val APPLICATION_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+          val ACTIVITY_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+          val ACTIVITY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+          val ANDROID_ENTRY_INSTANCE = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
       }
       @Suppress("UNCHECKED_CAST")
       fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
@@ -189,6 +193,12 @@ class NavigationBoilerplateTest {
     )
     assertTrue(
       content.contains(
+        "fun rememberKatanaComponent(): KatanaComponent = remember { KatanaComponent() }"
+      ),
+      "Generated component remember helper missing",
+    )
+    assertTrue(
+      content.contains(
         "fun provideDetailsViewModel(extras: androidx.lifecycle.viewmodel.CreationExtras): DetailsViewModel"
       ),
       "Generated provide method missing extras parameter",
@@ -331,7 +341,9 @@ class NavigationBoilerplateTest {
     assertTrue(content.contains("subclass(Home::class)"), "Missing Home NavKey registration")
     assertTrue(content.contains("subclass(Details::class)"), "Missing Details NavKey registration")
     assertTrue(
-      content.contains("fun Katana_TestApp(vararg initialBackStack: NavKey)"),
+      content.contains(
+        "fun Katana_TestApp(component: KatanaComponent = rememberKatanaComponent(), vararg initialBackStack: NavKey)"
+      ),
       "Missing Katana_TestApp wrapper signature",
     )
     assertTrue(

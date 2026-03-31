@@ -60,6 +60,10 @@ class KatanaProcessorTest {
             object KatanaCreationExtras {
                 val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
                 val COMPONENT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<KatanaComponent> {}
+                val APPLICATION_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ACTIVITY_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ACTIVITY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ANDROID_ENTRY_INSTANCE = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
             }
             @Suppress("UNCHECKED_CAST")
             fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
@@ -155,7 +159,15 @@ class KatanaProcessorTest {
 
     // Verify KatanaApp wrapper
     assertTrue(
-      content.contains("fun Katana_TestApp(vararg initialBackStack: NavKey)"),
+      content.contains(
+        "fun rememberKatanaComponent(): KatanaComponent = remember { KatanaComponent() }"
+      ),
+      "rememberKatanaComponent helper missing",
+    )
+    assertTrue(
+      content.contains(
+        "fun Katana_TestApp(component: KatanaComponent = rememberKatanaComponent(), vararg initialBackStack: NavKey)"
+      ),
       "KatanaApp wrapper signature missing",
     )
     assertTrue(
@@ -209,6 +221,10 @@ class KatanaProcessorTest {
             object KatanaCreationExtras {
                 val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
                 val COMPONENT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<KatanaComponent> {}
+                val APPLICATION_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ACTIVITY_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ACTIVITY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ANDROID_ENTRY_INSTANCE = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
             }
             @Suppress("UNCHECKED_CAST")
             fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
@@ -292,6 +308,181 @@ class KatanaProcessorTest {
     assertTrue(
       content.contains("NavDisplay("),
       "KatanaApp content-lambda wrapper missing NavDisplay",
+    )
+  }
+
+  @Test
+  fun `test qualifier-aware provider key generation`() {
+    val source =
+      SourceFile.kotlin(
+        "QualifierAware.kt",
+        """
+        package katana.sample
+        import katana.*
+
+        @Module
+        object ContextModule {
+          @Provides
+          @ApplicationContext
+          fun appCtx(activity: android.app.Activity): android.content.Context = activity.applicationContext
+
+          @Provides
+          @ActivityContext
+          fun activityCtx(activity: android.app.Activity): android.content.Context = activity
+        }
+
+        @Inject
+        class UsesAppContext @Inject constructor(@ApplicationContext val context: android.content.Context)
+
+        @KatanaAndroidEntryPoint
+        class FakeActivity {
+          @Inject @ApplicationContext lateinit var appContext: android.content.Context
+        }
+
+        @KatanaApp
+        @androidx.compose.runtime.Composable
+        fun TestApp() {}
+        """
+          .trimIndent(),
+      )
+
+    val androidContextFake =
+      SourceFile.kotlin(
+        "AndroidContextFake.kt",
+        """
+        package android.content
+        open class Context
+        """
+          .trimIndent(),
+      )
+
+    val androidActivityFake =
+      SourceFile.kotlin(
+        "AndroidActivityFake.kt",
+        """
+        package android.app
+        open class Activity : android.content.Context() {
+          val applicationContext: android.content.Context = android.content.Context()
+        }
+        """
+          .trimIndent(),
+      )
+
+    val hiltFakes =
+      SourceFile.kotlin(
+        "HiltFakes.kt",
+        """
+            package katana
+            import androidx.compose.runtime.Composable
+            import kotlin.reflect.KClass
+            interface KatanaComponent {
+                fun <T : Any> inject(clazz: KClass<T>): T
+                @Composable
+                fun Provide(content: @Composable () -> Unit) { content() }
+            }
+            interface ViewModelFactoryProvider {
+            fun <T : androidx.lifecycle.ViewModel> getFactory(modelClass: KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): androidx.lifecycle.ViewModelProvider.Factory
+        }
+            object KatanaCreationExtras {
+                val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val COMPONENT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<KatanaComponent> {}
+                val APPLICATION_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ACTIVITY_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ACTIVITY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ANDROID_ENTRY_INSTANCE = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+            }
+            @Suppress("UNCHECKED_CAST")
+            fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
+                return component.inject(modelClass as KClass<Any>) as T
+            }
+            @Composable fun KatanaApp(component: KatanaComponent, content: @Composable () -> Unit) {}
+        """
+          .trimIndent(),
+      )
+
+    val composeFakes =
+      SourceFile.kotlin(
+        "ComposeFakes.kt",
+        """
+        package androidx.compose.runtime
+        @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
+        annotation class Composable
+        fun <T> remember(calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
+        """
+          .trimIndent(),
+      )
+
+    val nav3RuntimeFakes =
+      SourceFile.kotlin(
+        "Nav3RuntimeFakes.kt",
+        """
+        package androidx.navigation3.runtime
+        interface NavKey
+        class SavedStateConfiguration
+        class NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {
+            val size: Int get() = delegate.size
+            fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }
+        }
+        interface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }
+        fun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()
+        """
+          .trimIndent(),
+      )
+
+    val nav3UiFakes =
+      SourceFile.kotlin(
+        "Nav3UiFakes.kt",
+        """
+        package androidx.navigation3.ui
+        import androidx.compose.runtime.Composable
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.EntryProviderScope
+        import androidx.navigation3.runtime.NavKey
+        @Composable
+        fun NavDisplay(backStack: NavBackStack<NavKey>, onBack: () -> Unit, entryProvider: (NavKey) -> Any) {}
+        fun entryProvider(block: EntryProviderScope<NavKey>.() -> Unit): (NavKey) -> Any = { Any() }
+        """
+          .trimIndent(),
+      )
+
+    val compilation =
+      KotlinCompilation().apply {
+        sources =
+          listOf(
+            source,
+            androidContextFake,
+            androidActivityFake,
+            hiltFakes,
+            composeFakes,
+            nav3RuntimeFakes,
+            nav3UiFakes,
+          )
+        inheritClassPath = true
+        jvmTarget = "11"
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+
+    val generatedSubcomponent =
+      compilation.kspSourcesDir.walkTopDown().find {
+        it.name.startsWith("KatanaSubcomponent_") && it.extension == "kt"
+      }
+    assertTrue(generatedSubcomponent != null, "Katana subcomponent was not generated")
+    val content = generatedSubcomponent.readText()
+
+    assertTrue(
+      content.contains("\"android.content.Context|katana.ApplicationContext\""),
+      "Expected qualifier-aware application context key in provider map",
+    )
+    assertTrue(
+      content.contains("\"android.content.Context|katana.ActivityContext\""),
+      "Expected qualifier-aware activity context key in provider map",
     )
   }
 

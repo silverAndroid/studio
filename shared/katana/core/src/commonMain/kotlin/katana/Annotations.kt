@@ -44,6 +44,42 @@ annotation class InstallIn(val value: KClass<*>)
 @MustBeDocumented
 annotation class KatanaViewModel
 
+/** Meta-annotation for DI qualifier annotations. */
+@Target(AnnotationTarget.ANNOTATION_CLASS)
+@Retention(AnnotationRetention.BINARY)
+@MustBeDocumented
+annotation class Qualifier
+
+/** Qualifies an Android application [android.content.Context] binding. */
+@Qualifier
+@Target(
+  AnnotationTarget.VALUE_PARAMETER,
+  AnnotationTarget.FIELD,
+  AnnotationTarget.PROPERTY,
+  AnnotationTarget.FUNCTION,
+)
+@Retention(AnnotationRetention.BINARY)
+@MustBeDocumented
+annotation class ApplicationContext
+
+/** Qualifies an Android activity [android.content.Context] binding. */
+@Qualifier
+@Target(
+  AnnotationTarget.VALUE_PARAMETER,
+  AnnotationTarget.FIELD,
+  AnnotationTarget.PROPERTY,
+  AnnotationTarget.FUNCTION,
+)
+@Retention(AnnotationRetention.BINARY)
+@MustBeDocumented
+annotation class ActivityContext
+
+/** Marks an Android class (e.g. Activity) for generated member injection. */
+@Target(AnnotationTarget.CLASS)
+@Retention(AnnotationRetention.BINARY)
+@MustBeDocumented
+annotation class KatanaAndroidEntryPoint
+
 /** Marks a Composable for scoped dependency injection (e.g., within Navigation 3). */
 @Target(AnnotationTarget.FUNCTION, AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.BINARY)
