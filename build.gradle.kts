@@ -2,6 +2,7 @@ import com.diffplug.spotless.FormatterStep
 import dev.rururu.formatters.BuildGradleDependenciesSorter
 import dev.rururu.formatters.LibsVersionsTomlSorter
 import dev.rururu.formatters.SettingsGradleSorter
+import dev.rururu.generators.AppGeneratorTask
 import dev.rururu.generators.ModuleGeneratorTask
 
 plugins {
@@ -69,6 +70,12 @@ tasks.register<ModuleGeneratorTask>("generateModule") {
   dryRun.set(providers.gradleProperty("dryRun").map { it.toBoolean() }.orElse(false))
   iconUrl.set(providers.gradleProperty("iconUrl"))
   autoMirror.set(providers.gradleProperty("autoMirror").map { it.toBoolean() }.orElse(false))
+}
+
+tasks.register<AppGeneratorTask>("generateApp") {
+  appName.set(providers.gradleProperty("appName"))
+  template.set(providers.gradleProperty("template"))
+  dryRun.set(providers.gradleProperty("dryRun").map { it.toBoolean() }.orElse(false))
 }
 
 val installGitHooks by
