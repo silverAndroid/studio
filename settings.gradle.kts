@@ -33,9 +33,17 @@ dependencyResolutionManagement {
 
 includeBuild("build-logic")
 
+val localPropertiesFile = file("local.properties")
+val localProperties = java.util.Properties().apply {
+  if (localPropertiesFile.exists()) {
+    localPropertiesFile.inputStream().use(::load)
+  }
+}
+
+val localActiveApps = localProperties.getProperty("activeApps")
 val entryActiveApps = settings.extensions.extraProperties.properties["entryActiveApps"] as? String
 val activeAppsProperty =
-  providers.gradleProperty("activeApps").orElse(entryActiveApps ?: "cops").get()
+  providers.gradleProperty("activeApps").orElse(entryActiveApps ?: localActiveApps ?: "cops").get()
 val activeApps =
   activeAppsProperty.split(",").map(String::trim).filter(String::isNotEmpty).distinct()
 

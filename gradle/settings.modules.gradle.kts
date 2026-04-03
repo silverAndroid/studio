@@ -14,6 +14,8 @@ fun includeAppModules(app: String) {
   includeIfExists(":apps:$app:androidApp")
   includeIfExists(":apps:$app:composeApp")
   includeIfExists(":apps:$app:server")
+  includeIfExists(":apps:$app:shared")
+  includeIfExists(":apps:$app:webApp")
 
   if (app == "cops") {
     includeIfExists(":apps:$app:feature:auth:api")
