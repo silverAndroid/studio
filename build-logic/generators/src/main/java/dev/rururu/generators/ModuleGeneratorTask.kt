@@ -41,8 +41,7 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     val submodulesList =
       if (submodulesStr.isBlank()) {
         when (moduleType) {
-          ModuleType.FEATURE,
-          ModuleType.APP -> SubmoduleType.entries
+          ModuleType.FEATURE -> SubmoduleType.entries
 
           ModuleType.COMMON -> listOf(SubmoduleType.API, SubmoduleType.IMPL)
 
@@ -56,11 +55,11 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
       }
 
     val normalizedAppName = appName.orNull?.trim().orEmpty()
-    val requiresAppScope = moduleType == ModuleType.FEATURE || moduleType == ModuleType.APP
+    val requiresAppScope = moduleType == ModuleType.FEATURE
 
     if (requiresAppScope && normalizedAppName.isBlank()) {
       throw GradleException(
-        "Missing required -PappName=<app>. App-scoped modules must specify an app name."
+        "Missing required -PappName=<app>. Feature modules must specify an app name."
       )
     }
 
@@ -68,7 +67,6 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
       when (moduleType) {
         ModuleType.FEATURE -> "apps/$normalizedAppName/feature/$name"
         ModuleType.COMMON -> "core/$name"
-        ModuleType.APP -> "apps/$normalizedAppName/$name"
         ModuleType.STANDALONE -> name
         ModuleType.ICON -> "icons/${toHyphenCase(name)}"
       }
