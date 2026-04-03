@@ -33,34 +33,12 @@ dependencyResolutionManagement {
 
 includeBuild("build-logic")
 
-include(":androidApp")
+val entryActiveApps = settings.extensions.extraProperties.properties["entryActiveApps"] as? String
+val activeAppsProperty =
+  providers.gradleProperty("activeApps").orElse(entryActiveApps ?: "cops").get()
+val activeApps =
+  activeAppsProperty.split(",").map(String::trim).filter(String::isNotEmpty).distinct()
 
-include(":composeApp")
+settings.extensions.extraProperties["activeApps"] = activeApps
 
-include(":feature:auth:api")
-
-include(":feature:auth:impl")
-
-include(":feature:auth:ui")
-
-include(":icons:apple")
-
-include(":icons:google")
-
-include(":icons:import-contacts")
-
-include(":server")
-
-include(":shared")
-
-include(":shared:components:button:ui")
-
-include(":shared:components:ui")
-
-include(":shared:katana:compiler")
-
-include(":shared:katana:core")
-
-include(":shared:navigation:api")
-
-include(":shared:navigation:impl")
+apply(from = "gradle/settings.modules.gradle.kts")

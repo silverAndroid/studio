@@ -18,6 +18,8 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
 
   @get:Input abstract val moduleName: Property<String>
 
+  @get:Input @get:Optional abstract val appName: Property<String>
+
   @get:Input abstract val submodules: Property<String>
 
   @get:Input abstract val dryRun: Property<Boolean>
@@ -26,7 +28,8 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
 
   @get:Input @get:Optional abstract val autoMirror: Property<Boolean>
 
-  private val isMultiplatformProject = File(layout.projectDirectory.asFile, "composeApp").exists()
+  private val appsRoot = File(layout.projectDirectory.asFile, "apps")
+  private val isMonorepoAppsProject = appsRoot.exists()
 
   @TaskAction
   fun generate() {
@@ -52,15 +55,21 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
           .map { SubmoduleType.valueOf(it.trim().uppercase()) }
       }
 
+    val normalizedAppName = appName.orNull?.trim().orEmpty()
+    val requiresAppScope = moduleType == ModuleType.FEATURE || moduleType == ModuleType.APP
+
+    if (requiresAppScope && normalizedAppName.isBlank()) {
+      throw GradleException(
+        "Missing required -PappName=<app>. App-scoped modules must specify an app name."
+      )
+    }
+
     val moduleRelativePath =
       when (moduleType) {
-        ModuleType.FEATURE -> "feature/$name"
-
-        ModuleType.COMMON -> "shared/$name"
-
-        ModuleType.APP,
+        ModuleType.FEATURE -> "apps/$normalizedAppName/feature/$name"
+        ModuleType.COMMON -> "core/$name"
+        ModuleType.APP -> "apps/$normalizedAppName/$name"
         ModuleType.STANDALONE -> name
-
         ModuleType.ICON -> "icons/${toHyphenCase(name)}"
       }
 
@@ -124,8 +133,8 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
       bootstrapDryRunGradleProject(targetRootDir, includedProjects)
       verifyGeneratedModulesCompile(targetRootDir, includedProjects)
     } else {
-      updateSettingsGradle(moduleRelativePath, submodulesList)
-      updateAppBuildGradle(moduleRelativePath, submodulesList)
+      updateSettingsModules(moduleRelativePath, submodulesList, normalizedAppName)
+      updateAppBuildGradle(moduleRelativePath, submodulesList, normalizedAppName)
       updateRootScreenshotTasks(moduleRelativePath, submodulesList)
     }
   }
@@ -189,16 +198,20 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     moduleType: ModuleType,
     submodule: SubmoduleType?,
   ): String {
-    val isCommonModule = moduleType == ModuleType.COMMON
     val isIconModule = moduleType == ModuleType.ICON
-    val pathWithoutCommon =
-      if (isCommonModule) moduleRelativePath.removePrefix("common/") else moduleRelativePath
+    val appScopedPrefix = appName.orNull?.trim()?.takeIf { it.isNotBlank() }?.let { "apps/$it/" }
+    val namespacePath =
+      if (appScopedPrefix != null && moduleRelativePath.startsWith(appScopedPrefix)) {
+        moduleRelativePath.removePrefix(appScopedPrefix)
+      } else {
+        moduleRelativePath
+      }
 
     if (isIconModule) {
       return "dev.rururu.cops.icons.${toHyphenCase(moduleName.get()).replace("-", "")}"
     }
 
-    val moduleNamespace = pathWithoutCommon.replace("/", ".").replace("-", "_")
+    val moduleNamespace = namespacePath.replace("/", ".").replace("-", "_")
     val namespacePrefix = "dev.rururu.cops"
 
     return if (submodule == null) {
@@ -624,50 +637,96 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
   }
 
-  private fun updateSettingsGradle(moduleRelativePath: String, submodules: List<SubmoduleType>) {
-    val settingsFile = File(layout.projectDirectory.asFile, "settings.gradle.kts")
-    if (settingsFile.exists()) {
-      val lines = settingsFile.readLines().toMutableList()
-      val includes =
-        if (submodules.isEmpty()) {
-          listOf("include(\":${moduleRelativePath.replace("/", ":")}\")")
-        } else {
-          submodules.map { sub ->
-            "include(\":${
-                            moduleRelativePath.replace(
-                                "/",
-                                ":",
-                            )
-                        }:$sub\")"
-          }
-        }
+  private fun updateSettingsModules(
+    moduleRelativePath: String,
+    submodules: List<SubmoduleType>,
+    targetAppName: String,
+  ) {
+    val settingsModulesFile =
+      File(layout.projectDirectory.asFile, "gradle/settings.modules.gradle.kts")
+    if (!settingsModulesFile.exists()) {
+      println("gradle/settings.modules.gradle.kts not found, skipping include update...")
+      return
+    }
+
+    val lines = settingsModulesFile.readLines().toMutableList()
+    val includeLines =
+      if (submodules.isEmpty()) {
+        listOf("    include(\":${moduleRelativePath.replace("/", ":")}\")")
+      } else {
+        submodules.map { sub -> "    include(\":${moduleRelativePath.replace("/", ":")}:$sub\")" }
+      }
+
+    val targetIfLine = "  if (app == \"$targetAppName\") {"
+    val ifStartIndex = lines.indexOfFirst { it.trim() == targetIfLine.trim() }
+
+    if (ifStartIndex >= 0) {
+      val blockEndIndex =
+        (ifStartIndex + 1 until lines.size).firstOrNull { lines[it].trim() == "}" } ?: lines.size
+
       var changed = false
-      includes.forEach { include ->
-        if (lines.none { it.trim() == include }) {
-          lines.add(include)
+      var insertIndex = blockEndIndex
+      includeLines.forEach { includeLine ->
+        if (lines.subList(ifStartIndex, insertIndex).none { it.trim() == includeLine.trim() }) {
+          lines.add(insertIndex, includeLine)
+          insertIndex++
           changed = true
         }
       }
+
       if (changed) {
-        settingsFile.writeText(lines.joinToString("\n") + "\n")
-        println("Updated settings.gradle.kts")
+        settingsModulesFile.writeText(lines.joinToString("\n") + "\n")
+        println("Updated gradle/settings.modules.gradle.kts for app=$targetAppName")
       }
+      return
+    }
+
+    var includeAppModulesBlockEnd = -1
+    var includeAppModulesStart = -1
+    var braceDepth = 0
+
+    for (i in lines.indices) {
+      val line = lines[i]
+      if (line.contains("fun includeAppModules(app: String)")) {
+        includeAppModulesStart = i
+      }
+      if (includeAppModulesStart >= 0) {
+        braceDepth += line.count { it == '{' }
+        braceDepth -= line.count { it == '}' }
+        if (braceDepth == 0 && i > includeAppModulesStart) {
+          includeAppModulesBlockEnd = i
+          break
+        }
+      }
+    }
+
+    if (includeAppModulesBlockEnd >= 0) {
+      val block = mutableListOf("", "  if (app == \"$targetAppName\") {")
+      block.addAll(includeLines)
+      block.add("  }")
+      lines.addAll(includeAppModulesBlockEnd, block)
+      settingsModulesFile.writeText(lines.joinToString("\n") + "\n")
+      println("Inserted app-specific include block for app=$targetAppName")
     }
   }
 
-  private fun updateAppBuildGradle(moduleRelativePath: String, submodules: List<SubmoduleType>) {
+  private fun updateAppBuildGradle(
+    moduleRelativePath: String,
+    submodules: List<SubmoduleType>,
+    targetAppName: String,
+  ) {
     if (!submodules.contains(SubmoduleType.IMPL)) {
       return
     }
 
     val buildFile =
-      if (isMultiplatformProject) {
-        File(layout.projectDirectory.asFile, "composeApp/build.gradle.kts")
+      if (isMonorepoAppsProject) {
+        File(layout.projectDirectory.asFile, "apps/$targetAppName/composeApp/build.gradle.kts")
       } else {
-        File(layout.projectDirectory.asFile, "app/build.gradle.kts")
+        File(layout.projectDirectory.asFile, "composeApp/build.gradle.kts")
       }
     if (!buildFile.exists()) {
-      println("App build.gradle.kts not found, skipping update...")
+      println("App build.gradle.kts not found for app=$targetAppName, skipping update...")
       return
     }
 
@@ -677,10 +736,7 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     var dependenciesStartIndex = -1
     for (i in lines.indices) {
       val line = lines[i]
-      if (
-        (isMultiplatformProject && line.contains("commonMain.dependencies {")) ||
-          line.contains("dependencies {")
-      ) {
+      if (line.contains("commonMain.dependencies {") || line.contains("dependencies {")) {
         dependenciesStartIndex = i
         continue
       }

@@ -64,6 +64,7 @@ spotless {
 tasks.register<ModuleGeneratorTask>("generateModule") {
   moduleType.set(providers.gradleProperty("moduleType"))
   moduleName.set(providers.gradleProperty("moduleName"))
+  appName.set(providers.gradleProperty("appName"))
   submodules.set(providers.gradleProperty("submodules").orElse(""))
   dryRun.set(providers.gradleProperty("dryRun").map { it.toBoolean() }.orElse(false))
   iconUrl.set(providers.gradleProperty("iconUrl"))
@@ -95,8 +96,8 @@ tasks.register("verifyScreenshots") {
     }
   }
   dependsOn(
-    ":feature:auth:ui:verifyRoborazziAndroidHostTest",
-    ":shared:components:button:ui:verifyRoborazziAndroidHostTest",
+    ":apps:cops:feature:auth:ui:verifyRoborazziAndroidHostTest",
+    ":core:components:button:ui:verifyRoborazziAndroidHostTest",
   )
 }
 
@@ -107,7 +108,7 @@ tasks.register("recordScreenshots") {
     }
   }
   dependsOn(
-    ":feature:auth:ui:syncRoborazziScreenshots",
-    ":shared:components:button:ui:syncRoborazziScreenshots",
+    ":apps:cops:feature:auth:ui:syncRoborazziScreenshots",
+    ":core:components:button:ui:syncRoborazziScreenshots",
   )
 }
