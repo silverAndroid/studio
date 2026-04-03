@@ -10,7 +10,8 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.TaskAction
 
-abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectLayout) : DefaultTask() {
+abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectLayout) :
+  DefaultTask() {
   @get:Input abstract val appName: Property<String>
 
   @get:Input abstract val template: Property<String>
@@ -21,7 +22,9 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
   fun generate() {
     val normalizedAppName = normalizeName(appName.get())
     if (normalizedAppName.isBlank()) {
-      throw GradleException("Missing required -PappName=<app>. App generation requires an app name.")
+      throw GradleException(
+        "Missing required -PappName=<app>. App generation requires an app name."
+      )
     }
 
     val selectedTemplate = AppTemplate.valueOf(normalizeTemplateValue(template.get()))
@@ -36,9 +39,15 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
 
     when (selectedTemplate) {
       AppTemplate.MOBILE_SHARED -> generateMobileShared(targetRootDir, normalizedAppName)
+
       AppTemplate.MOBILE_NATIVE -> generateMobileNative(targetRootDir, normalizedAppName)
-      AppTemplate.ALL_FRONTENDS_SHARED -> generateAllFrontendsShared(targetRootDir, normalizedAppName)
-      AppTemplate.ALL_FRONTENDS_NATIVE -> generateAllFrontendsNative(targetRootDir, normalizedAppName)
+
+      AppTemplate.ALL_FRONTENDS_SHARED ->
+        generateAllFrontendsShared(targetRootDir, normalizedAppName)
+
+      AppTemplate.ALL_FRONTENDS_NATIVE ->
+        generateAllFrontendsNative(targetRootDir, normalizedAppName)
+
       AppTemplate.ALL_TARGETS -> generateAllTargets(targetRootDir, normalizedAppName)
     }
 
@@ -103,7 +112,11 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
     )
   }
 
-  private fun generateSharedBusinessModule(rootDir: File, targetAppName: String, includeWeb: Boolean) {
+  private fun generateSharedBusinessModule(
+    rootDir: File,
+    targetAppName: String,
+    includeWeb: Boolean,
+  ) {
     val moduleDir = File(rootDir, "apps/$targetAppName/shared")
 
     writeFile(File(moduleDir, "build.gradle.kts"), sharedBusinessBuildGradle(includeWeb))
@@ -236,18 +249,17 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
     val webTargets =
       if (includeWeb) {
         """
-      |  js {
-      |    browser()
-      |    binaries.executable()
-      |  }
-      |
-      |  @OptIn(ExperimentalWasmDsl::class)
-      |  wasmJs {
-      |    browser()
-      |    binaries.executable()
-      |  }
-      |
-        """
+        |  js {
+        |    browser()
+        |    binaries.executable()
+        |  }
+        |
+        |  @OptIn(ExperimentalWasmDsl::class)
+        |  wasmJs {
+        |    browser()
+        |    binaries.executable()
+        |  }
+        |"""
           .trimMargin()
       } else {
         ""
@@ -340,8 +352,8 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
     val composeDeps =
       if (sharedUi) {
         """
-      |      implementation(libs.compose.runtime)
-      |      implementation(libs.compose.ui)
+        |      implementation(libs.compose.runtime)
+        |      implementation(libs.compose.ui)
         """
           .trimMargin()
       } else {
@@ -371,21 +383,19 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
       .trimMargin()
   }
 
-  private fun serverBuildGradle(): String {
-    return """
-      |plugins {
-      |  alias(libs.plugins.kotlinJvm)
-      |  alias(libs.plugins.ktor)
-      |}
-      |
-      |dependencies {
-      |  implementation(libs.ktor.server.core)
-      |  implementation(libs.ktor.server.netty)
-      |}
-      |
-            """
+  private fun serverBuildGradle(): String =
+    """
+    |plugins {
+    |  alias(libs.plugins.kotlinJvm)
+    |  alias(libs.plugins.ktor)
+    |}
+    |
+    |dependencies {
+    |  implementation(libs.ktor.server.core)
+    |  implementation(libs.ktor.server.netty)
+    |}
+    |"""
       .trimMargin()
-  }
 
   private fun mainActivityKt(targetAppName: String): String {
     val packageName = "dev.rururu.$targetAppName"
@@ -494,8 +504,8 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
       .trimMargin()
   }
 
-  private fun iosReadme(targetAppName: String): String {
-    return """
+  private fun iosReadme(targetAppName: String): String =
+    """
       |# iOS App Shell
       |
       |This `iosApp` folder is generated as an iOS entrypoint shell for `$targetAppName`.
@@ -503,7 +513,6 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
       |
             """
       .trimMargin()
-  }
 
   private fun iosContentViewSwift(targetAppName: String): String {
     val className = toPascalCase(targetAppName)

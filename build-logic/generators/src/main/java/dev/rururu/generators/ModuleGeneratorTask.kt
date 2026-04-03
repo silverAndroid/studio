@@ -42,9 +42,7 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
       if (submodulesStr.isBlank()) {
         when (moduleType) {
           ModuleType.FEATURE -> SubmoduleType.entries
-
           ModuleType.COMMON -> listOf(SubmoduleType.API, SubmoduleType.IMPL)
-
           else -> emptyList()
         }
       } else {

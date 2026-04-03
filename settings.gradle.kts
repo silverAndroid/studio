@@ -34,11 +34,12 @@ dependencyResolutionManagement {
 includeBuild("build-logic")
 
 val localPropertiesFile = file("local.properties")
-val localProperties = java.util.Properties().apply {
-  if (localPropertiesFile.exists()) {
-    localPropertiesFile.inputStream().use(::load)
+val localProperties =
+  java.util.Properties().apply {
+    if (localPropertiesFile.exists()) {
+      localPropertiesFile.inputStream().use(::load)
+    }
   }
-}
 
 val localActiveApps = localProperties.getProperty("activeApps")
 val entryActiveApps = settings.extensions.extraProperties.properties["entryActiveApps"] as? String

@@ -27,6 +27,8 @@ android {
 
 dependencies {
   implementation(projects.apps.grimoire.shared)
+
   implementation(libs.androidx.activity.compose)
+
   debugImplementation(libs.compose.uiTooling)
 }
