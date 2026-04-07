@@ -51,3 +51,14 @@ val activeApps =
 settings.extensions.extraProperties["activeApps"] = activeApps
 
 apply(from = "gradle/settings.modules.gradle.kts")
+
+val includeCommonAppModules =
+  settings.extensions.extraProperties["includeCommonAppModules"] as (String) -> Unit
+val includeSharedModules = settings.extensions.extraProperties["includeSharedModules"] as () -> Unit
+
+activeApps.forEach {
+  includeCommonAppModules(it)
+  apply(from = "settings.$it.gradle.kts")
+}
+
+includeSharedModules()

@@ -641,6 +641,33 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     submodules: List<SubmoduleType>,
     targetAppName: String,
   ) {
+    val includePaths =
+      if (submodules.isEmpty()) {
+        listOf(moduleRelativePath)
+      } else {
+        submodules.map { sub -> "$moduleRelativePath:$sub" }
+      }
+
+    val isAppScoped =
+      targetAppName.isNotBlank() && moduleRelativePath.startsWith("apps/$targetAppName/")
+
+    if (isAppScoped) {
+      val appSettingsFile =
+        File(layout.projectDirectory.asFile, "settings.$targetAppName.gradle.kts")
+      if (!appSettingsFile.exists()) {
+        println("settings.$targetAppName.gradle.kts not found, skipping include update...")
+        return
+      }
+
+      val includeLines = includePaths.map { "include(\":${it.replace("/", ":")}\")" }
+      val changed = insertIncludesBeforeSharedModulesCall(appSettingsFile, includeLines)
+
+      if (changed) {
+        println("Updated settings.$targetAppName.gradle.kts with app-specific includes")
+      }
+      return
+    }
+
     val settingsModulesFile =
       File(layout.projectDirectory.asFile, "gradle/settings.modules.gradle.kts")
     if (!settingsModulesFile.exists()) {
@@ -648,65 +675,78 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
       return
     }
 
+    val includeLines = includePaths.map { "  includeIfExists(\":${it.replace("/", ":")}\")" }
+    val changed = insertIncludesIntoSharedModulesBlock(settingsModulesFile, includeLines)
+
+    if (changed) {
+      println("Updated gradle/settings.modules.gradle.kts with shared includes")
+    }
+  }
+
+  private fun insertIncludesBeforeSharedModulesCall(
+    settingsFile: File,
+    includeLines: List<String>,
+  ): Boolean {
+    val lines = settingsFile.readLines().toMutableList()
+    val existing = lines.map { it.trim() }.toSet()
+    val linesToInsert = includeLines.filter { it.trim() !in existing }
+
+    if (linesToInsert.isEmpty()) {
+      return false
+    }
+
+    val anchorIndex = lines.indexOfFirst { it.trim() == "includeSharedModules()" }
+    val insertionIndex = if (anchorIndex >= 0) anchorIndex else lines.size
+
+    lines.addAll(insertionIndex, linesToInsert)
+    settingsFile.writeText(lines.joinToString("\n") + "\n")
+    return true
+  }
+
+  private fun insertIncludesIntoSharedModulesBlock(
+    settingsModulesFile: File,
+    includeLines: List<String>,
+  ): Boolean {
     val lines = settingsModulesFile.readLines().toMutableList()
-    val includeLines =
-      if (submodules.isEmpty()) {
-        listOf("    include(\":${moduleRelativePath.replace("/", ":")}\")")
-      } else {
-        submodules.map { sub -> "    include(\":${moduleRelativePath.replace("/", ":")}:$sub\")" }
-      }
+    val sharedModulesStart =
+      lines.indexOfFirst { it.contains("val includeSharedModules: () -> Unit = {") }
 
-    val targetIfLine = "  if (app == \"$targetAppName\") {"
-    val ifStartIndex = lines.indexOfFirst { it.trim() == targetIfLine.trim() }
-
-    if (ifStartIndex >= 0) {
-      val blockEndIndex =
-        (ifStartIndex + 1 until lines.size).firstOrNull { lines[it].trim() == "}" } ?: lines.size
-
-      var changed = false
-      var insertIndex = blockEndIndex
-      includeLines.forEach { includeLine ->
-        if (lines.subList(ifStartIndex, insertIndex).none { it.trim() == includeLine.trim() }) {
-          lines.add(insertIndex, includeLine)
-          insertIndex++
-          changed = true
-        }
-      }
-
-      if (changed) {
-        settingsModulesFile.writeText(lines.joinToString("\n") + "\n")
-        println("Updated gradle/settings.modules.gradle.kts for app=$targetAppName")
-      }
-      return
+    if (sharedModulesStart < 0) {
+      println("includeSharedModules block not found in gradle/settings.modules.gradle.kts")
+      return false
     }
 
-    var includeAppModulesBlockEnd = -1
-    var includeAppModulesStart = -1
     var braceDepth = 0
-
-    for (i in lines.indices) {
-      val line = lines[i]
-      if (line.contains("fun includeAppModules(app: String)")) {
-        includeAppModulesStart = i
-      }
-      if (includeAppModulesStart >= 0) {
-        braceDepth += line.count { it == '{' }
-        braceDepth -= line.count { it == '}' }
-        if (braceDepth == 0 && i > includeAppModulesStart) {
-          includeAppModulesBlockEnd = i
-          break
-        }
+    var sharedModulesEnd = -1
+    for (i in sharedModulesStart until lines.size) {
+      braceDepth += lines[i].count { it == '{' }
+      braceDepth -= lines[i].count { it == '}' }
+      if (braceDepth == 0 && i > sharedModulesStart) {
+        sharedModulesEnd = i
+        break
       }
     }
 
-    if (includeAppModulesBlockEnd >= 0) {
-      val block = mutableListOf("", "  if (app == \"$targetAppName\") {")
-      block.addAll(includeLines)
-      block.add("  }")
-      lines.addAll(includeAppModulesBlockEnd, block)
+    if (sharedModulesEnd < 0) {
+      println("Could not determine end of includeSharedModules block")
+      return false
+    }
+
+    var changed = false
+    var insertIndex = sharedModulesEnd
+    includeLines.forEach { includeLine ->
+      if (lines.subList(sharedModulesStart, insertIndex).none { it.trim() == includeLine.trim() }) {
+        lines.add(insertIndex, includeLine)
+        insertIndex++
+        changed = true
+      }
+    }
+
+    if (changed) {
       settingsModulesFile.writeText(lines.joinToString("\n") + "\n")
-      println("Inserted app-specific include block for app=$targetAppName")
     }
+
+    return changed
   }
 
   private fun updateAppBuildGradle(
