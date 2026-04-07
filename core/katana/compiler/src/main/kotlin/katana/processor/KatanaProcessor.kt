@@ -127,9 +127,22 @@ class KatanaProcessor(
           viewModels.isNotEmpty() ||
           localScreens.isNotEmpty()
       ) {
+        val featureSourcePackage =
+          inferFeatureSourcePackage(
+            modules = modules,
+            injectedClasses = injectedClasses,
+            viewModels = viewModels,
+            screens = localScreens,
+            androidEntryPoints = androidEntryPoints,
+          )
+            ?: reportError(
+              "[Katana] Unable to infer feature source package for module '$sourceModuleId' while generating subcomponent hash seed. Ensure local symbols are declared in a package."
+            )
+
         val subcomponentFqcn =
           generateFeatureSubcomponent(
             sourceModuleId = sourceModuleId,
+            featureSourcePackage = featureSourcePackage,
             modules = modules,
             injectedClasses = injectedClasses,
             viewModels = viewModels,
@@ -201,7 +214,7 @@ class KatanaProcessor(
     val explicit = options["katana.module.id"]?.trim().orEmpty()
     if (explicit.isNotEmpty()) return explicit
 
-    val samplePath = resolver.getAllFiles().firstOrNull()?.filePath.orEmpty()
+    val samplePath = pickSourceFilePath(resolver).orEmpty()
     if (samplePath.isBlank()) return "unknown-module"
 
     val srcIndex = samplePath.indexOf("/src/")
@@ -209,6 +222,29 @@ class KatanaProcessor(
       return samplePath.substring(0, srcIndex).substringAfterLast('/')
     }
     return samplePath.substringAfterLast('/').substringBefore('.')
+  }
+
+  private fun inferFeatureSourcePackage(
+    modules: List<KSClassDeclaration>,
+    injectedClasses: List<KSClassDeclaration>,
+    viewModels: List<KSClassDeclaration>,
+    screens: List<ScreenInfo>,
+    androidEntryPoints: List<AndroidEntryPointInfo>,
+  ): String? {
+    val candidates =
+      buildList {
+          addAll(modules.map { it.packageName.asString() })
+          addAll(injectedClasses.map { it.packageName.asString() })
+          addAll(viewModels.map { it.packageName.asString() })
+          addAll(screens.map { it.packageName })
+          addAll(androidEntryPoints.map { it.packageName })
+        }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && it != "<root>" }
+        .distinct()
+        .sorted()
+
+    return candidates.firstOrNull()
   }
 
   private fun validateDescriptorConflicts(
@@ -502,6 +538,7 @@ class KatanaProcessor(
 
   private fun generateFeatureSubcomponent(
     sourceModuleId: String,
+    featureSourcePackage: String,
     modules: List<KSClassDeclaration>,
     injectedClasses: List<KSClassDeclaration>,
     viewModels: List<KSClassDeclaration>,
@@ -509,7 +546,8 @@ class KatanaProcessor(
     androidEntryPoints: List<AndroidEntryPointInfo>,
   ): String {
     val packageName = "katana.generated"
-    val className = "KatanaSubcomponent_${sourceModuleId.hashCode().absoluteValue.toString(16)}"
+    val hashSeed = "$sourceModuleId|$featureSourcePackage"
+    val className = "KatanaSubcomponent_${hashSeed.hashCode().absoluteValue.toString(16)}"
 
     val file: OutputStream =
       try {
@@ -1094,7 +1132,7 @@ class KatanaProcessor(
             writer.write("        }\n")
           }
 
-          KatanaAppSignature.INVALID -> Unit
+          KatanaAppSignature.INVALID -> {}
         }
 
         writer.write("    }\n")
@@ -1222,7 +1260,7 @@ class KatanaProcessor(
   private fun discoverConventionalMetadataFiles(resolver: Resolver): List<File> {
     val roots = linkedSetOf<File>()
 
-    val firstPath = resolver.getAllFiles().firstOrNull()?.filePath.orEmpty()
+    val firstPath = pickSourceFilePath(resolver).orEmpty()
     if (firstPath.isNotBlank()) {
       val marker = "/src/"
       val idx = firstPath.indexOf(marker)
@@ -1269,6 +1307,13 @@ class KatanaProcessor(
 
     return result.toList()
   }
+
+  private fun pickSourceFilePath(resolver: Resolver): String? =
+    resolver
+      .getAllFiles()
+      .map { it.filePath }
+      .firstOrNull { path -> path.contains("/src/") && !path.contains("/build/") }
+      ?: resolver.getAllFiles().firstOrNull()?.filePath
 
   private fun parseQuotedArray(raw: String): List<String> {
     if (raw.isBlank()) return emptyList()

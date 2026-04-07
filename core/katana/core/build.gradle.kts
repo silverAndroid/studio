@@ -33,7 +33,7 @@ kotlin {
     val commonMain by getting {
       dependencies {
         api(libs.androidx.lifecycle.viewmodelCompose)
-        api(libs.navigation3.ui)
+        api(libs.navigation3)
       }
     }
     val commonTest by getting {

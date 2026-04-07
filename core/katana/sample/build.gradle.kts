@@ -24,7 +24,7 @@ kotlin {
 
         implementation(libs.androidx.lifecycle.viewmodel.compose)
         implementation(libs.kotlinx.coroutines.core)
-        implementation(libs.navigation3.ui)
+        implementation(libs.navigation3)
         implementation(project(":core"))
         implementation(project(":library"))
       }

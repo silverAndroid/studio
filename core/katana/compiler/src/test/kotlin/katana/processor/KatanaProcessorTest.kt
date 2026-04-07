@@ -3,11 +3,13 @@ package katana.processor
 import com.tschuchort.compiletesting.KotlinCompilation
 import com.tschuchort.compiletesting.SourceFile
 import com.tschuchort.compiletesting.configureKsp
+import com.tschuchort.compiletesting.kspProcessorOptions
 import com.tschuchort.compiletesting.kspSourcesDir
 import com.tschuchort.compiletesting.useKsp2
 import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 
@@ -483,6 +485,123 @@ class KatanaProcessorTest {
     assertTrue(
       content.contains("\"android.content.Context|katana.ActivityContext\""),
       "Expected qualifier-aware activity context key in provider map",
+    )
+  }
+
+  @Test
+  fun `test subcomponent hash includes feature package`() {
+    val firstFeatureSource =
+      SourceFile.kotlin(
+        "FirstFeature.kt",
+        """
+        package katana.alpha
+        import katana.*
+
+        @Inject
+        class AlphaService @Inject constructor()
+        """
+          .trimIndent(),
+      )
+
+    val secondFeatureSource =
+      SourceFile.kotlin(
+        "SecondFeature.kt",
+        """
+        package katana.beta
+        import katana.*
+
+        @Inject
+        class BetaService @Inject constructor()
+        """
+          .trimIndent(),
+      )
+
+    val firstCompilation =
+      KotlinCompilation().apply {
+        sources = listOf(firstFeatureSource)
+        inheritClassPath = true
+        jvmTarget = "11"
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+          kspProcessorOptions["katana.module.id"] = "shared-module-id"
+        }
+      }
+
+    val secondCompilation =
+      KotlinCompilation().apply {
+        sources = listOf(secondFeatureSource)
+        inheritClassPath = true
+        jvmTarget = "11"
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+          kspProcessorOptions["katana.module.id"] = "shared-module-id"
+        }
+      }
+
+    val firstResult = firstCompilation.compile()
+    val secondResult = secondCompilation.compile()
+
+    assertEquals(KotlinCompilation.ExitCode.OK, firstResult.exitCode, firstResult.messages)
+    assertEquals(KotlinCompilation.ExitCode.OK, secondResult.exitCode, secondResult.messages)
+
+    val firstSubcomponent =
+      firstCompilation.kspSourcesDir.walkTopDown().find {
+        it.name.startsWith("KatanaSubcomponent_") && it.extension == "kt"
+      }
+    val secondSubcomponent =
+      secondCompilation.kspSourcesDir.walkTopDown().find {
+        it.name.startsWith("KatanaSubcomponent_") && it.extension == "kt"
+      }
+
+    assertTrue(firstSubcomponent != null, "First feature subcomponent was not generated")
+    assertTrue(secondSubcomponent != null, "Second feature subcomponent was not generated")
+    assertNotEquals(
+      firstSubcomponent.name,
+      secondSubcomponent.name,
+      "Expected different generated subcomponent names when feature package differs",
+    )
+  }
+
+  @Test
+  fun `test fail fast when feature package cannot be inferred`() {
+    val rootPackageSource =
+      SourceFile.kotlin(
+        "RootPackageFeature.kt",
+        """
+        import katana.*
+
+        @Inject
+        class RootService @Inject constructor()
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(rootPackageSource)
+        inheritClassPath = true
+        jvmTarget = "11"
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+          kspProcessorOptions["katana.module.id"] = "root-feature-module"
+        }
+      }
+
+    val result = compilation.compile()
+    assertTrue(
+      result.exitCode != KotlinCompilation.ExitCode.OK,
+      "Expected compilation failure when feature source package is missing",
+    )
+
+    val output = outputStream.toString()
+    assertTrue(
+      output.contains("Unable to infer feature source package"),
+      "Expected missing feature package error. Actual output: $output",
     )
   }
 
