@@ -23,13 +23,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import dev.rururu.cops.components.button.ui.ChunkyButton
+import dev.rururu.cops.components.ui.COpsTheme
+import dev.rururu.cops.components.ui.chunkyStyle
 import dev.rururu.cops.icons.AppleIcon
 import dev.rururu.cops.icons.GoogleIcon
 import dev.rururu.cops.icons.ImportContactsIcon
-import dev.rururu.cops.shared.components.button.ui.ChunkyButton
-import dev.rururu.cops.shared.components.ui.COpsTheme
-import dev.rururu.cops.shared.components.ui.chunkyStyle
-import dev.rururu.cops.shared.navigation.api.AuthRoute
+import dev.rururu.navigation.api.AuthRoute
 import katana.Screen
 import katana.katanaViewModel
 

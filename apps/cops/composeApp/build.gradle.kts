@@ -47,8 +47,8 @@ kotlin {
       dependencies {
         implementation(projects.apps.cops.feature.auth.impl)
         implementation(projects.apps.cops.feature.auth.ui)
+        implementation(projects.apps.cops.shared.components.ui)
         implementation(projects.core)
-        implementation(projects.core.components.ui)
         implementation(projects.core.katana.core)
         implementation(projects.core.navigation.api)
         implementation(projects.core.navigation.impl)
@@ -61,7 +61,7 @@ kotlin {
 
         implementation(libs.androidx.lifecycle.runtimeCompose)
         implementation(libs.androidx.lifecycle.viewmodelCompose)
-        implementation(libs.navigation3.ui)
+        implementation(libs.navigation3)
       }
     }
     commonTest.dependencies { implementation(libs.kotlin.test) }
