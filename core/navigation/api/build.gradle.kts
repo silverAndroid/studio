@@ -8,7 +8,7 @@ plugins {
 
 kotlin {
   android {
-    namespace = "dev.rururu.cops.core.navigation.api"
+    namespace = "dev.rururu.navigation.api"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
     minSdk = libs.versions.android.minSdk.get().toInt()
   }
@@ -24,7 +24,7 @@ kotlin {
 
   sourceSets {
     commonMain.dependencies {
-      api(libs.navigation3.ui)
+      api(libs.navigation3)
       implementation(libs.kotlinx.serialization.core)
     }
     commonTest.dependencies { implementation(libs.kotlin.test) }

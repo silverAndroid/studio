@@ -1,4 +1,4 @@
-package dev.rururu.cops.shared.navigation.api
+package dev.rururu.navigation.api
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

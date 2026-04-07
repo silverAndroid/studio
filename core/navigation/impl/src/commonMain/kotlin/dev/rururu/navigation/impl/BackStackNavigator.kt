@@ -1,9 +1,9 @@
-package dev.rururu.cops.shared.navigation.impl
+package dev.rururu.navigation.impl
 
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
-import dev.rururu.cops.shared.navigation.api.AppRoute
-import dev.rururu.cops.shared.navigation.api.Navigator
+import dev.rururu.navigation.api.AppRoute
+import dev.rururu.navigation.api.Navigator
 
 internal class BackStackNavigator(private val backStack: NavBackStack<NavKey>) : Navigator {
   override fun navigate(route: AppRoute) {

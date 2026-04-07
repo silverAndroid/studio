@@ -1,4 +1,4 @@
-package dev.rururu.cops.shared.navigation.api
+package dev.rururu.navigation.api
 
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavEntry
