@@ -16,6 +16,49 @@ import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 @OptIn(ExperimentalCompilerApi::class)
 class KatanaProcessorTest {
 
+  private val navigationApiTypeFakes =
+    SourceFile.kotlin(
+      "NavigationApiTypeFakes.kt",
+      """
+      package dev.rururu.navigation.api
+
+      interface AppRoute
+
+      interface Navigator {
+        fun navigate(route: AppRoute)
+        fun replace(route: AppRoute)
+        fun pop(): Boolean
+      }
+      """
+        .trimIndent(),
+    )
+
+  private val navigationImplFakes =
+    SourceFile.kotlin(
+      "NavigationImplFakes.kt",
+      """
+      package dev.rururu.navigation.impl
+      import dev.rururu.navigation.api.Navigator
+
+      object NavigatorRuntimeHolder {
+        fun publish(navigator: Navigator) = Unit
+        fun current(): Navigator = error("Not initialized")
+      }
+      """
+        .trimIndent(),
+    )
+
+  private val snackbarApiTypeFakes =
+    SourceFile.kotlin(
+      "SnackbarApiTypeFakes.kt",
+      """
+      package dev.rururu.snackbar.api
+
+      interface SnackbarChannel
+      """
+        .trimIndent(),
+    )
+
   @Test
   fun `test simple component generation`() {
     val moduleSource =
@@ -83,8 +126,15 @@ class KatanaProcessorTest {
         package androidx.compose.runtime
         @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
         annotation class Composable
+        class ProvidableCompositionLocal<T> {
+          infix fun provides(value: T): ProvidedValue<T> = ProvidedValue(this, value)
+        }
+        class ProvidedValue<T>(val local: ProvidableCompositionLocal<T>, val value: T)
+        fun <T> staticCompositionLocalOf(defaultFactory: () -> T): ProvidableCompositionLocal<T> = ProvidableCompositionLocal()
+        @Composable fun CompositionLocalProvider(vararg values: ProvidedValue<*>, content: @Composable () -> Unit) { content() }
         fun <T> remember(calculation: () -> T): T = calculation()
         fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, key2: Any?, calculation: () -> T): T = calculation()
         """
           .trimIndent(),
       )
@@ -102,6 +152,7 @@ class KatanaProcessorTest {
         }
         interface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }
         fun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()
+        interface NavBackStackSerializer<T>
         """
           .trimIndent(),
       )
@@ -122,9 +173,43 @@ class KatanaProcessorTest {
           .trimIndent(),
       )
 
+    val navigationApiFakes =
+      SourceFile.kotlin(
+        "NavigationApiFakes.kt",
+        """
+        package dev.rururu.navigation.api
+        import androidx.compose.runtime.staticCompositionLocalOf
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.NavKey
+
+        interface AppRoute : NavKey
+
+        interface Navigator {
+            fun navigate(route: AppRoute)
+            fun replace(route: AppRoute)
+            fun pop(): Boolean
+            fun interface Factory {
+                fun create(backStack: NavBackStack<NavKey>): Navigator
+            }
+        }
+
+        val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator provided") }
+        """
+          .trimIndent(),
+      )
+
     val compilation =
       KotlinCompilation().apply {
-        sources = listOf(moduleSource, hiltFakes, composeFakes, nav3RuntimeFakes, nav3UiFakes)
+        sources =
+          listOf(
+            moduleSource,
+            hiltFakes,
+            composeFakes,
+            nav3RuntimeFakes,
+            nav3UiFakes,
+            navigationApiFakes,
+            navigationImplFakes,
+          )
         inheritClassPath = true
         messageOutputStream = System.out
         jvmTarget = "11"
@@ -135,7 +220,7 @@ class KatanaProcessorTest {
       }
 
     val result = compilation.compile()
-    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
 
     val generatedFile =
       compilation.kspSourcesDir.walkTopDown().find { it.name == "KatanaComponent.kt" }
@@ -184,6 +269,26 @@ class KatanaProcessorTest {
     assertTrue(
       content.contains("entryProvider = entryProvider { getKatanaEntryProvider(component) }"),
       "KatanaApp wrapper missing entryProvider wiring",
+    )
+    assertTrue(
+      content.contains(
+        "val navigatorFactory = remember(component) { component.inject(Navigator.Factory::class) }"
+      ),
+      "KatanaApp wrapper missing Navigator.Factory injection",
+    )
+    assertTrue(
+      content.contains(
+        "val navigator = remember(component, backStack) { navigatorFactory.create(backStack) }"
+      ),
+      "KatanaApp wrapper missing navigator creation from backStack",
+    )
+    assertTrue(
+      content.contains("NavigatorRuntimeHolder.publish(navigator)"),
+      "KatanaApp wrapper missing navigator holder publish",
+    )
+    assertTrue(
+      content.contains("CompositionLocalProvider(LocalNavigator provides navigator) {"),
+      "KatanaApp wrapper missing LocalNavigator provider",
     )
   }
 
@@ -244,8 +349,15 @@ class KatanaProcessorTest {
         package androidx.compose.runtime
         @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
         annotation class Composable
+        class ProvidableCompositionLocal<T> {
+          infix fun provides(value: T): ProvidedValue<T> = ProvidedValue(this, value)
+        }
+        class ProvidedValue<T>(val local: ProvidableCompositionLocal<T>, val value: T)
+        fun <T> staticCompositionLocalOf(defaultFactory: () -> T): ProvidableCompositionLocal<T> = ProvidableCompositionLocal()
+        @Composable fun CompositionLocalProvider(vararg values: ProvidedValue<*>, content: @Composable () -> Unit) { content() }
         fun <T> remember(calculation: () -> T): T = calculation()
         fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, key2: Any?, calculation: () -> T): T = calculation()
         """
           .trimIndent(),
       )
@@ -263,6 +375,7 @@ class KatanaProcessorTest {
         }
         interface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }
         fun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()
+        interface NavBackStackSerializer<T>
         """
           .trimIndent(),
       )
@@ -283,9 +396,43 @@ class KatanaProcessorTest {
           .trimIndent(),
       )
 
+    val navigationApiFakes =
+      SourceFile.kotlin(
+        "NavigationApiFakes.kt",
+        """
+        package dev.rururu.navigation.api
+        import androidx.compose.runtime.staticCompositionLocalOf
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.NavKey
+
+        interface AppRoute : NavKey
+
+        interface Navigator {
+            fun navigate(route: AppRoute)
+            fun replace(route: AppRoute)
+            fun pop(): Boolean
+            fun interface Factory {
+                fun create(backStack: NavBackStack<NavKey>): Navigator
+            }
+        }
+
+        val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator provided") }
+        """
+          .trimIndent(),
+      )
+
     val compilation =
       KotlinCompilation().apply {
-        sources = listOf(moduleSource, hiltFakes, composeFakes, nav3RuntimeFakes, nav3UiFakes)
+        sources =
+          listOf(
+            moduleSource,
+            hiltFakes,
+            composeFakes,
+            nav3RuntimeFakes,
+            nav3UiFakes,
+            navigationApiFakes,
+            navigationImplFakes,
+          )
         inheritClassPath = true
         messageOutputStream = System.out
         jvmTarget = "11"
@@ -296,7 +443,7 @@ class KatanaProcessorTest {
       }
 
     val result = compilation.compile()
-    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
 
     val generatedFile =
       compilation.kspSourcesDir.walkTopDown().find { it.name == "KatanaComponent.kt" }
@@ -310,6 +457,26 @@ class KatanaProcessorTest {
     assertTrue(
       content.contains("NavDisplay("),
       "KatanaApp content-lambda wrapper missing NavDisplay",
+    )
+    assertTrue(
+      content.contains(
+        "val navigatorFactory = remember(component) { component.inject(Navigator.Factory::class) }"
+      ),
+      "KatanaApp content-lambda wrapper missing Navigator.Factory injection",
+    )
+    assertTrue(
+      content.contains(
+        "val navigator = remember(component, backStack) { navigatorFactory.create(backStack) }"
+      ),
+      "KatanaApp content-lambda wrapper missing navigator creation from backStack",
+    )
+    assertTrue(
+      content.contains("NavigatorRuntimeHolder.publish(navigator)"),
+      "KatanaApp content-lambda wrapper missing navigator holder publish",
+    )
+    assertTrue(
+      content.contains("CompositionLocalProvider(LocalNavigator provides navigator) {"),
+      "KatanaApp content-lambda wrapper missing LocalNavigator provider",
     )
   }
 
@@ -409,8 +576,15 @@ class KatanaProcessorTest {
         package androidx.compose.runtime
         @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
         annotation class Composable
+        class ProvidableCompositionLocal<T> {
+          infix fun provides(value: T): ProvidedValue<T> = ProvidedValue(this, value)
+        }
+        class ProvidedValue<T>(val local: ProvidableCompositionLocal<T>, val value: T)
+        fun <T> staticCompositionLocalOf(defaultFactory: () -> T): ProvidableCompositionLocal<T> = ProvidableCompositionLocal()
+        @Composable fun CompositionLocalProvider(vararg values: ProvidedValue<*>, content: @Composable () -> Unit) { content() }
         fun <T> remember(calculation: () -> T): T = calculation()
         fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, key2: Any?, calculation: () -> T): T = calculation()
         """
           .trimIndent(),
       )
@@ -428,6 +602,7 @@ class KatanaProcessorTest {
         }
         interface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }
         fun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()
+        interface NavBackStackSerializer<T>
         """
           .trimIndent(),
       )
@@ -448,6 +623,31 @@ class KatanaProcessorTest {
           .trimIndent(),
       )
 
+    val navigationApiFakes =
+      SourceFile.kotlin(
+        "NavigationApiFakes.kt",
+        """
+        package dev.rururu.navigation.api
+        import androidx.compose.runtime.staticCompositionLocalOf
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.NavKey
+
+        interface AppRoute : NavKey
+
+        interface Navigator {
+            fun navigate(route: AppRoute)
+            fun replace(route: AppRoute)
+            fun pop(): Boolean
+            fun interface Factory {
+                fun create(backStack: NavBackStack<NavKey>): Navigator
+            }
+        }
+
+        val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator provided") }
+        """
+          .trimIndent(),
+      )
+
     val compilation =
       KotlinCompilation().apply {
         sources =
@@ -459,6 +659,8 @@ class KatanaProcessorTest {
             composeFakes,
             nav3RuntimeFakes,
             nav3UiFakes,
+            navigationApiFakes,
+            navigationImplFakes,
           )
         inheritClassPath = true
         jvmTarget = "11"
@@ -469,7 +671,7 @@ class KatanaProcessorTest {
       }
 
     val result = compilation.compile()
-    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
 
     val generatedSubcomponent =
       compilation.kspSourcesDir.walkTopDown().find {
@@ -518,7 +720,7 @@ class KatanaProcessorTest {
 
     val firstCompilation =
       KotlinCompilation().apply {
-        sources = listOf(firstFeatureSource)
+        sources = listOf(firstFeatureSource, navigationApiTypeFakes, navigationImplFakes)
         inheritClassPath = true
         jvmTarget = "11"
         configureKsp {
@@ -530,7 +732,7 @@ class KatanaProcessorTest {
 
     val secondCompilation =
       KotlinCompilation().apply {
-        sources = listOf(secondFeatureSource)
+        sources = listOf(secondFeatureSource, navigationApiTypeFakes, navigationImplFakes)
         inheritClassPath = true
         jvmTarget = "11"
         configureKsp {
@@ -581,7 +783,7 @@ class KatanaProcessorTest {
     val outputStream = ByteArrayOutputStream()
     val compilation =
       KotlinCompilation().apply {
-        sources = listOf(rootPackageSource)
+        sources = listOf(rootPackageSource, navigationApiTypeFakes, navigationImplFakes)
         inheritClassPath = true
         jvmTarget = "11"
         messageOutputStream = outputStream
@@ -606,6 +808,319 @@ class KatanaProcessorTest {
   }
 
   @Test
+  fun `test navigator injection is allowed for katana viewmodel`() {
+    val source =
+      SourceFile.kotlin(
+        "NavigatorInViewModel.kt",
+        """
+        package katana.sample
+        import katana.*
+        import dev.rururu.navigation.api.Navigator
+
+        @Module
+        object NavigatorModule {
+          @Provides
+          fun provideNavigator(): Navigator =
+            object : Navigator {
+              override fun navigate(route: dev.rururu.navigation.api.AppRoute) = Unit
+              override fun replace(route: dev.rururu.navigation.api.AppRoute) = Unit
+              override fun pop(): Boolean = true
+            }
+        }
+
+        @KatanaViewModel
+        class AuthViewModel @Inject constructor(val navigator: Navigator) : androidx.lifecycle.ViewModel()
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(source, navigationApiTypeFakes, navigationImplFakes, snackbarApiTypeFakes)
+        inheritClassPath = true
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, outputStream.toString())
+  }
+
+  @Test
+  fun `test navigator injection is rejected for non viewmodel inject class`() {
+    val source =
+      SourceFile.kotlin(
+        "NavigatorInInjectClass.kt",
+        """
+        package katana.sample
+        import katana.*
+        import dev.rururu.navigation.api.Navigator
+
+        @Inject
+        class BadService @Inject constructor(val navigator: Navigator)
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(source, navigationApiTypeFakes, navigationImplFakes, snackbarApiTypeFakes)
+        inheritClassPath = true
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertTrue(result.exitCode != KotlinCompilation.ExitCode.OK)
+    val output = outputStream.toString()
+    assertTrue(
+      output.contains("Navigator can only be injected into @KatanaViewModel classes"),
+      "Expected Navigator injection restriction error. Actual: $output",
+    )
+  }
+
+  @Test
+  fun `test navigator injection is rejected for android entry property`() {
+    val source =
+      SourceFile.kotlin(
+        "NavigatorInAndroidEntry.kt",
+        """
+        package katana.sample
+        import katana.*
+        import dev.rururu.navigation.api.Navigator
+
+        @KatanaAndroidEntryPoint
+        class FakeActivity {
+          @Inject lateinit var navigator: Navigator
+        }
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(source, navigationApiTypeFakes, navigationImplFakes, snackbarApiTypeFakes)
+        inheritClassPath = true
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertTrue(result.exitCode != KotlinCompilation.ExitCode.OK)
+    val output = outputStream.toString()
+    assertTrue(
+      output.contains("Navigator can only be injected into @KatanaViewModel classes"),
+      "Expected Navigator injection restriction error. Actual: $output",
+    )
+  }
+
+  @Test
+  fun `test navigator injection is rejected for module provides parameter`() {
+    val source =
+      SourceFile.kotlin(
+        "NavigatorInModuleParam.kt",
+        """
+        package katana.sample
+        import katana.*
+        import dev.rururu.navigation.api.Navigator
+
+        @Module
+        object BadModule {
+          @Provides
+          fun provideString(navigator: Navigator): String = "bad"
+        }
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(source, navigationApiTypeFakes, navigationImplFakes, snackbarApiTypeFakes)
+        inheritClassPath = true
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertTrue(result.exitCode != KotlinCompilation.ExitCode.OK)
+    val output = outputStream.toString()
+    assertTrue(
+      output.contains("Navigator can only be injected into @KatanaViewModel classes"),
+      "Expected Navigator injection restriction error. Actual: $output",
+    )
+  }
+
+  @Test
+  fun `test snackbar channel injection is allowed for katana viewmodel`() {
+    val source =
+      SourceFile.kotlin(
+        "SnackbarInViewModel.kt",
+        """
+        package katana.sample
+        import katana.*
+        import dev.rururu.snackbar.api.SnackbarChannel
+
+        @Module
+        object SnackbarModule {
+          @Provides
+          fun provideSnackbarChannel(): SnackbarChannel = object : SnackbarChannel {}
+        }
+
+        @KatanaViewModel
+        class AuthViewModel @Inject constructor(val snackbarChannel: SnackbarChannel) : androidx.lifecycle.ViewModel()
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(source, navigationApiTypeFakes, navigationImplFakes, snackbarApiTypeFakes)
+        inheritClassPath = true
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, outputStream.toString())
+  }
+
+  @Test
+  fun `test snackbar channel injection is rejected for non viewmodel inject class`() {
+    val source =
+      SourceFile.kotlin(
+        "SnackbarInInjectClass.kt",
+        """
+        package katana.sample
+        import katana.*
+        import dev.rururu.snackbar.api.SnackbarChannel
+
+        @Inject
+        class BadService @Inject constructor(val snackbarChannel: SnackbarChannel)
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(source, navigationApiTypeFakes, navigationImplFakes, snackbarApiTypeFakes)
+        inheritClassPath = true
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertTrue(result.exitCode != KotlinCompilation.ExitCode.OK)
+    val output = outputStream.toString()
+    assertTrue(
+      output.contains("SnackbarChannel can only be injected into @KatanaViewModel classes"),
+      "Expected SnackbarChannel injection restriction error. Actual: $output",
+    )
+  }
+
+  @Test
+  fun `test snackbar channel injection is rejected for android entry property`() {
+    val source =
+      SourceFile.kotlin(
+        "SnackbarInAndroidEntry.kt",
+        """
+        package katana.sample
+        import katana.*
+        import dev.rururu.snackbar.api.SnackbarChannel
+
+        @KatanaAndroidEntryPoint
+        class FakeActivity {
+          @Inject lateinit var snackbarChannel: SnackbarChannel
+        }
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(source, navigationApiTypeFakes, navigationImplFakes, snackbarApiTypeFakes)
+        inheritClassPath = true
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertTrue(result.exitCode != KotlinCompilation.ExitCode.OK)
+    val output = outputStream.toString()
+    assertTrue(
+      output.contains("SnackbarChannel can only be injected into @KatanaViewModel classes"),
+      "Expected SnackbarChannel injection restriction error. Actual: $output",
+    )
+  }
+
+  @Test
+  fun `test snackbar channel injection is rejected for module provides parameter`() {
+    val source =
+      SourceFile.kotlin(
+        "SnackbarInModuleParam.kt",
+        """
+        package katana.sample
+        import katana.*
+        import dev.rururu.snackbar.api.SnackbarChannel
+
+        @Module
+        object BadModule {
+          @Provides
+          fun provideString(snackbarChannel: SnackbarChannel): String = "bad"
+        }
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(source, navigationApiTypeFakes, navigationImplFakes, snackbarApiTypeFakes)
+        inheritClassPath = true
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertTrue(result.exitCode != KotlinCompilation.ExitCode.OK)
+    val output = outputStream.toString()
+    assertTrue(
+      output.contains("SnackbarChannel can only be injected into @KatanaViewModel classes"),
+      "Expected SnackbarChannel injection restriction error. Actual: $output",
+    )
+  }
+
+  @Test
   fun `test missing dependency validation error`() {
     val brokenSource =
       SourceFile.kotlin(
@@ -625,7 +1140,8 @@ class KatanaProcessorTest {
     val outputStream = ByteArrayOutputStream()
     val compilation =
       KotlinCompilation().apply {
-        sources = listOf(brokenSource)
+        sources =
+          listOf(brokenSource, navigationApiTypeFakes, navigationImplFakes, snackbarApiTypeFakes)
         inheritClassPath = true
         messageOutputStream = outputStream
         configureKsp {

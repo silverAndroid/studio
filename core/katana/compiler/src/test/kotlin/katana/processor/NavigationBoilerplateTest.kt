@@ -4,7 +4,6 @@ import com.tschuchort.compiletesting.KotlinCompilation
 import com.tschuchort.compiletesting.SourceFile
 import com.tschuchort.compiletesting.configureKsp
 import com.tschuchort.compiletesting.kspSourcesDir
-import com.tschuchort.compiletesting.symbolProcessorProviders
 import com.tschuchort.compiletesting.useKsp2
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -12,6 +11,21 @@ import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 
 @OptIn(ExperimentalCompilerApi::class)
 class NavigationBoilerplateTest {
+
+  private val navigationImplFakes =
+    SourceFile.kotlin(
+      "NavigationImplFakes.kt",
+      """
+      package dev.rururu.navigation.impl
+      import dev.rururu.navigation.api.Navigator
+
+      object NavigatorRuntimeHolder {
+        fun publish(navigator: Navigator) = Unit
+        fun current(): Navigator = error("Not initialized")
+      }
+      """
+        .trimIndent(),
+    )
 
   private val hiltFakes =
     SourceFile.kotlin(
@@ -52,8 +66,15 @@ class NavigationBoilerplateTest {
       package androidx.compose.runtime
       @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
       annotation class Composable
+      class ProvidableCompositionLocal<T> {
+        infix fun provides(value: T): ProvidedValue<T> = ProvidedValue(this, value)
+      }
+      class ProvidedValue<T>(val local: ProvidableCompositionLocal<T>, val value: T)
+      fun <T> staticCompositionLocalOf(defaultFactory: () -> T): ProvidableCompositionLocal<T> = ProvidableCompositionLocal()
+      @Composable fun CompositionLocalProvider(vararg values: ProvidedValue<*>, content: @Composable () -> Unit) { content() }
       fun <T> remember(calculation: () -> T): T = calculation()
       fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
+      fun <T> remember(key1: Any?, key2: Any?, calculation: () -> T): T = calculation()
       """
         .trimIndent(),
     )
@@ -142,7 +163,34 @@ class NavigationBoilerplateTest {
             fun <K : T> entry(content: (K) -> Unit)
         }
         class PolymorphicModuleBuilder<T> { fun <S : T> subclass(clazz: kotlin.reflect.KClass<*>, serializer: Any) {} }
+        interface NavBackStackSerializer<T>
         fun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()
+        """
+          .trimIndent(),
+      )
+
+    val navigationApiFakes =
+      SourceFile.kotlin(
+        "NavigationApiFakes.kt",
+        """
+        package dev.rururu.navigation.api
+        import androidx.compose.runtime.staticCompositionLocalOf
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.NavKey
+
+        interface AppRoute : NavKey
+
+        interface Navigator {
+            fun navigate(route: AppRoute)
+            fun replace(route: AppRoute)
+            fun pop(): Boolean
+            fun interface Factory {
+                fun create(backStack: NavBackStack<NavKey>): Navigator
+            }
+        }
+
+
+        val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator provided") }
         """
           .trimIndent(),
       )
@@ -156,6 +204,8 @@ class NavigationBoilerplateTest {
             screenSource,
             nav3Fakes,
             nav3UiFakes,
+            navigationApiFakes,
+            navigationImplFakes,
             hiltFakes,
             composeFakes,
           )
@@ -206,6 +256,26 @@ class NavigationBoilerplateTest {
     assertTrue(
       content.contains("extras.get(katana.KatanaCreationExtras.NAV_KEY) as Details"),
       "Generated provide method not injecting NavKey from extras",
+    )
+    assertTrue(
+      content.contains(
+        "val navigatorFactory = remember(component) { component.inject(Navigator.Factory::class) }"
+      ),
+      "Generated wrapper missing Navigator.Factory injection",
+    )
+    assertTrue(
+      content.contains(
+        "val navigator = remember(component, backStack) { navigatorFactory.create(backStack) }"
+      ),
+      "Generated wrapper missing navigator creation",
+    )
+    assertTrue(
+      content.contains("NavigatorRuntimeHolder.publish(navigator)"),
+      "Generated wrapper missing navigator holder publish",
+    )
+    assertTrue(
+      content.contains("CompositionLocalProvider(LocalNavigator provides navigator) {"),
+      "Generated wrapper missing LocalNavigator provider",
     )
   }
 

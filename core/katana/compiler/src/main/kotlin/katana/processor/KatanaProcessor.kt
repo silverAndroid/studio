@@ -112,6 +112,7 @@ class KatanaProcessor(
         .mapNotNull { parseBindingKey(it) }
         .toSet()
     validateGraph(
+      modules,
       injectedClasses,
       viewModels,
       localProviderKeys,
@@ -204,7 +205,12 @@ class KatanaProcessor(
           .mapNotNull { it.containingFile }
           .distinct()
 
-      generateRootComponent(descriptors, katanaApps, sourceFiles)
+      generateRootComponent(
+        descriptors = descriptors,
+        katanaApps = katanaApps,
+        sourceFiles = sourceFiles,
+        supportsNavigatorProvision = hasNavigationNavigatorSymbols(resolver),
+      )
     }
 
     return emptyList()
@@ -322,6 +328,7 @@ class KatanaProcessor(
   }
 
   private fun validateGraph(
+    modules: List<KSClassDeclaration>,
     injectedClasses: List<KSClassDeclaration>,
     viewModels: List<KSClassDeclaration>,
     providedTypes: Set<String>,
@@ -336,6 +343,8 @@ class KatanaProcessor(
 
     val parsedProvidedTypes = providedTypes.mapNotNull(::parseBindingKey).toSet()
 
+    validateRestrictedInjectionTargets(modules, injectedClasses, viewModels, androidEntryPoints)
+
     injectedClasses.forEach {
       validateConstructor(
         it,
@@ -343,6 +352,7 @@ class KatanaProcessor(
         externalProviderKeys,
         screenInfos,
         localInjectables,
+        allowNavigatorDependencyWithoutBinding = false,
       )
     }
 
@@ -373,6 +383,7 @@ class KatanaProcessor(
         externalProviderKeys,
         screenInfos,
         localInjectables,
+        allowNavigatorDependencyWithoutBinding = true,
       )
     }
 
@@ -389,6 +400,68 @@ class KatanaProcessor(
             "[Katana] Missing binding for @Inject property '${entryPoint.qualifiedName}.${property.propertyName}' (${property.typeQualifiedName})${property.qualifier?.let { " qualified by '$it'" } ?: ""}."
           logger.error(message)
           throw KatanaProcessorException(message)
+        }
+      }
+    }
+  }
+
+  private fun validateRestrictedInjectionTargets(
+    modules: List<KSClassDeclaration>,
+    injectedClasses: List<KSClassDeclaration>,
+    viewModels: List<KSClassDeclaration>,
+    androidEntryPoints: List<AndroidEntryPointInfo>,
+  ) {
+    data class RestrictedType(val qualifiedName: String, val label: String)
+
+    val restrictedTypes =
+      listOf(
+        RestrictedType("dev.rururu.navigation.api.Navigator", "Navigator"),
+        RestrictedType("dev.rururu.snackbar.api.SnackbarChannel", "SnackbarChannel"),
+      )
+
+    fun checkConstructor(target: KSClassDeclaration, isViewModel: Boolean) {
+      target.primaryConstructor?.parameters?.forEach { param ->
+        val type = param.type.resolve().declaration.qualifiedName?.asString() ?: return@forEach
+        restrictedTypes.forEach { restricted ->
+          if (type == restricted.qualifiedName && !isViewModel) {
+            val message =
+              "[Katana] ${restricted.label} can only be injected into @KatanaViewModel classes. Found in '${target.qualifiedName?.asString()}'."
+            logger.error(message, param)
+            throw KatanaProcessorException(message)
+          }
+        }
+      }
+    }
+
+    injectedClasses.forEach { checkConstructor(it, isViewModel = false) }
+    viewModels.forEach { checkConstructor(it, isViewModel = true) }
+
+    androidEntryPoints.forEach { entryPoint ->
+      entryPoint.injectableProperties.forEach { property ->
+        restrictedTypes.forEach { restricted ->
+          if (property.typeQualifiedName == restricted.qualifiedName) {
+            val message =
+              "[Katana] ${restricted.label} can only be injected into @KatanaViewModel classes. Found @Inject property '${entryPoint.qualifiedName}.${property.propertyName}'."
+            logger.error(message)
+            throw KatanaProcessorException(message)
+          }
+        }
+      }
+    }
+
+    modules.forEach { module ->
+      module.getDeclaredFunctions().forEach { function ->
+        if (!function.getAnnotationsByType("katana.Provides").any()) return@forEach
+        function.parameters.forEach { param ->
+          val type = param.type.resolve().declaration.qualifiedName?.asString() ?: return@forEach
+          restrictedTypes.forEach { restricted ->
+            if (type == restricted.qualifiedName) {
+              val message =
+                "[Katana] ${restricted.label} can only be injected into @KatanaViewModel classes. Found as @Provides parameter '${module.qualifiedName?.asString()}.${function.simpleName.asString()}'."
+              logger.error(message, param)
+              throw KatanaProcessorException(message)
+            }
+          }
         }
       }
     }
@@ -486,6 +559,7 @@ class KatanaProcessor(
     externalProviderKeys: Set<BindingKey>,
     screenInfos: List<ScreenInfo>,
     localInjectables: Set<BindingKey>,
+    allowNavigatorDependencyWithoutBinding: Boolean,
   ) {
     ksClass.primaryConstructor?.parameters?.forEach { param ->
       val paramType = param.type.resolve()
@@ -505,13 +579,18 @@ class KatanaProcessor(
       if (qualified != null) {
         val qualifiedKey = BindingKey(qualified, paramQualifier)
         val fallbackKey = BindingKey(qualified, null)
+        val isNavigatorDependencyWithoutBinding =
+          allowNavigatorDependencyWithoutBinding &&
+            qualified == "dev.rururu.navigation.api.Navigator" &&
+            paramQualifier == null
         if (
           !providedTypes.contains(qualifiedKey) &&
             !externalProviderKeys.contains(qualifiedKey) &&
             !providedTypes.contains(fallbackKey) &&
             !externalProviderKeys.contains(fallbackKey) &&
             !localInjectables.contains(fallbackKey) &&
-            !isNavKey
+            !isNavKey &&
+            !isNavigatorDependencyWithoutBinding
         ) {
           val message = buildString {
             append("\n[Katana] Dependency injection error!\n")
@@ -952,6 +1031,7 @@ class KatanaProcessor(
     descriptors: List<SubcomponentDescriptor>,
     katanaApps: List<KSAnnotated>,
     sourceFiles: List<KSFile>,
+    supportsNavigatorProvision: Boolean,
   ) {
     val packageName = "katana.generated"
     val className = "KatanaComponent"
@@ -974,6 +1054,7 @@ class KatanaProcessor(
         """
         import androidx.compose.runtime.Composable
         import androidx.compose.runtime.remember
+        import androidx.compose.runtime.CompositionLocalProvider
         import androidx.lifecycle.ViewModel
         import androidx.lifecycle.ViewModelProvider
         import androidx.lifecycle.viewmodel.CreationExtras
@@ -999,6 +1080,11 @@ class KatanaProcessor(
         .map { it.subcomponentQualifiedName }
         .distinct()
         .forEach { fqcn -> writer.write("import $fqcn\n") }
+      if (supportsNavigatorProvision) {
+        writer.write("import dev.rururu.navigation.api.LocalNavigator\n")
+        writer.write("import dev.rururu.navigation.api.Navigator\n")
+        writer.write("import dev.rururu.navigation.impl.NavigatorRuntimeHolder\n")
+      }
       writer.write("\n")
 
       writer.write("class $className : katana.KatanaComponent, ViewModelFactoryProvider {\n")
@@ -1102,7 +1188,19 @@ class KatanaProcessor(
         )
         writer.write("    val config = remember { getKatanaSavedStateConfiguration(component) }\n")
         writer.write("    val backStack = rememberNavBackStack(config, *initialBackStack)\n")
+        if (supportsNavigatorProvision) {
+          writer.write(
+            "    val navigatorFactory = remember(component) { component.inject(Navigator.Factory::class) }\n"
+          )
+          writer.write(
+            "    val navigator = remember(component, backStack) { navigatorFactory.create(backStack) }\n"
+          )
+          writer.write("    NavigatorRuntimeHolder.publish(navigator)\n")
+        }
         writer.write("    component.Provide {\n")
+        if (supportsNavigatorProvision) {
+          writer.write("        CompositionLocalProvider(LocalNavigator provides navigator) {\n")
+        }
 
         when (signature) {
           KatanaAppSignature.NO_ARGS -> {
@@ -1131,10 +1229,11 @@ class KatanaProcessor(
             writer.write("            )\n")
             writer.write("        }\n")
           }
-
-          KatanaAppSignature.INVALID -> {}
         }
 
+        if (supportsNavigatorProvision) {
+          writer.write("        }\n")
+        }
         writer.write("    }\n")
         writer.write("}\n\n")
       }
@@ -1266,8 +1365,13 @@ class KatanaProcessor(
       val idx = firstPath.indexOf(marker)
       if (idx > 0) {
         val moduleDir = File(firstPath.substring(0, idx))
-        val projectRoot = moduleDir.parentFile
-        if (projectRoot != null) roots += projectRoot
+        var cursor: File? = moduleDir
+        repeat(5) {
+          if (cursor != null) {
+            roots += cursor!!
+            cursor = cursor?.parentFile
+          }
+        }
       }
     }
 
@@ -1306,6 +1410,22 @@ class KatanaProcessor(
       }
 
     return result.toList()
+  }
+
+  private fun hasNavigationNavigatorSymbols(resolver: Resolver): Boolean {
+    val navigatorClass =
+      resolver.getClassDeclarationByName(
+        resolver.getKSNameFromString("dev.rururu.navigation.api.Navigator")
+      )
+    val appRouteClass =
+      resolver.getClassDeclarationByName(
+        resolver.getKSNameFromString("dev.rururu.navigation.api.AppRoute")
+      )
+    val navigatorHolderClass =
+      resolver.getClassDeclarationByName(
+        resolver.getKSNameFromString("dev.rururu.navigation.impl.NavigatorRuntimeHolder")
+      )
+    return navigatorClass != null && appRouteClass != null && navigatorHolderClass != null
   }
 
   private fun pickSourceFilePath(resolver: Resolver): String? =
