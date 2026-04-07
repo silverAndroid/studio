@@ -58,6 +58,7 @@ kotlin-compile-testing-ksp = { group = "dev.zacsweers.kctfork", name = "ksp", ve
 kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-testJunit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version = "1.10.2" }
 kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "kotlinx-serialization" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
 ksp = { module = "com.google.devtools.ksp:symbol-processing", version.ref = "ksp" }
@@ -80,6 +81,7 @@ sqldelight-runtime = { module = "app.cash.sqldelight:runtime", version.ref = "sq
 store5 = { module = "org.mobilenativefoundation.store:store5", version.ref = "store" }
 supabase-auth = { module = "io.github.jan-tennert.supabase:auth-kt" }
 supabase-bom = { module = "io.github.jan-tennert.supabase:bom", version = "3.4.1" }
+supabase-composeAuth = { module = "io.github.jan-tennert.supabase:compose-auth" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

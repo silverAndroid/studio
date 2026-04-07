@@ -22,7 +22,6 @@ kotlin {
 
   sourceSets {
     androidMain {
-      kotlin.srcDir(layout.buildDirectory.dir("generated/ksp/android/androidMain/kotlin"))
       dependencies {
         implementation(libs.androidx.credentials)
         implementation(libs.androidx.credentials.playServicesAuth)
@@ -30,15 +29,14 @@ kotlin {
     }
 
     commonMain {
-      kotlin.srcDir(layout.buildDirectory.dir("generated/ksp/metadata/commonMain/kotlin"))
       dependencies {
         implementation(projects.apps.cops.feature.auth.api)
         implementation(projects.core.katana.core)
 
         implementation(project.dependencies.platform(libs.supabase.bom))
         implementation(libs.supabase.auth)
+        implementation(libs.supabase.composeAuth)
 
-        implementation("io.github.jan-tennert.supabase:compose-auth")
         implementation(libs.androidx.lifecycle.runtimeCompose)
         implementation(libs.androidx.lifecycle.viewmodelCompose)
       }

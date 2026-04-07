@@ -4,6 +4,7 @@ plugins {
   alias(libs.plugins.androidLibrary)
   alias(libs.plugins.kotlinMultiplatform)
   alias(libs.plugins.kotlinSerialization)
+  alias(libs.plugins.ksp)
 }
 
 kotlin {
@@ -30,4 +31,11 @@ kotlin {
     }
     commonTest.dependencies { implementation(libs.kotlin.test) }
   }
+}
+
+dependencies {
+  add("kspAndroid", projects.core.katana.compiler)
+  add("kspCommonMainMetadata", projects.core.katana.compiler)
+  add("kspIosArm64", projects.core.katana.compiler)
+  add("kspIosSimulatorArm64", projects.core.katana.compiler)
 }

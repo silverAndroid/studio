@@ -38,11 +38,13 @@ kotlin {
       dependencies {
         implementation(projects.apps.cops.feature.auth.api)
         implementation(projects.apps.cops.feature.auth.impl)
+        implementation(projects.apps.cops.feature.home.api)
         implementation(projects.apps.cops.shared.components.button.ui)
         implementation(projects.apps.cops.shared.components.ui)
         implementation(projects.core)
         implementation(projects.core.katana.core)
         implementation(projects.core.navigation.api)
+        implementation(projects.core.snackbar.api)
         implementation(projects.icons.apple)
         implementation(projects.icons.google)
         implementation(projects.icons.importContacts)
@@ -56,6 +58,7 @@ kotlin {
 
         implementation(project.dependencies.platform(libs.supabase.bom))
         implementation(libs.supabase.auth)
+        implementation(libs.supabase.composeAuth)
 
         implementation(libs.androidx.lifecycle.viewmodelCompose)
         implementation(libs.ktor.client)

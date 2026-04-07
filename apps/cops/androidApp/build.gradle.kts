@@ -27,8 +27,13 @@ android {
 
 dependencies {
   implementation(projects.apps.cops.composeApp)
+  implementation(projects.apps.cops.feature.auth.api)
   implementation(projects.apps.cops.feature.auth.impl)
+  implementation(projects.apps.cops.feature.home.api)
+  implementation(projects.core.katana.core)
   implementation(projects.core.navigation.api)
+
+  implementation(libs.compose.material3)
 
   implementation(project.dependencies.platform(libs.supabase.bom))
   implementation(libs.supabase.auth)

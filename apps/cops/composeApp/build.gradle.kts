@@ -37,24 +37,29 @@ kotlin {
   sourceSets {
     androidMain {
       dependencies {
+        implementation(projects.apps.cops.feature.home.impl)
+
         implementation(libs.compose.uiToolingPreview)
 
         implementation(libs.androidx.activity.compose)
       }
     }
     commonMain {
-      kotlin.srcDir(layout.buildDirectory.dir("generated/ksp/metadata/commonMain/kotlin"))
       dependencies {
         implementation(projects.apps.cops.feature.auth.impl)
         implementation(projects.apps.cops.feature.auth.ui)
+        implementation(projects.apps.cops.feature.home.ui)
         implementation(projects.apps.cops.shared.components.ui)
         implementation(projects.core)
         implementation(projects.core.katana.core)
         implementation(projects.core.navigation.api)
         implementation(projects.core.navigation.impl)
+        implementation(projects.core.snackbar.api)
+        implementation(projects.core.snackbar.impl)
 
         implementation(libs.compose.components.resources)
         implementation(libs.compose.foundation)
+        implementation(libs.compose.material3)
         implementation(libs.compose.runtime)
         implementation(libs.compose.ui)
         implementation(libs.compose.uiToolingPreview)

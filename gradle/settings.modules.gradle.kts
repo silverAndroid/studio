@@ -21,6 +21,8 @@ val includeSharedModules: () -> Unit = {
   includeIfExists(":core:katana:core")
   includeIfExists(":core:navigation:api")
   includeIfExists(":core:navigation:impl")
+  includeIfExists(":core:snackbar:api")
+  includeIfExists(":core:snackbar:impl")
   includeIfExists(":icons:apple")
   includeIfExists(":icons:google")
   includeIfExists(":icons:import-contacts")

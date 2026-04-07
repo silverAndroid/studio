@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 plugins {
   alias(libs.plugins.androidLibrary)
   alias(libs.plugins.kotlinMultiplatform)
+  alias(libs.plugins.kotlinSerialization)
 }
 
 kotlin {
@@ -20,7 +21,7 @@ kotlin {
   @OptIn(ExperimentalWasmDsl::class) wasmJs { browser() }
 
   sourceSets {
-    commonMain.dependencies {}
+    commonMain.dependencies { implementation(projects.core.navigation.api) }
     commonTest.dependencies { implementation(libs.kotlin.test) }
   }
 }

@@ -31,7 +31,7 @@ spotless {
       .editorConfigOverride(
         mapOf(
           "compose_allowed_composition_locals" to
-            "LocalCOpsColors,LocalCOpsTypography,LocalKatanaComponent"
+            "LocalCOpsColors,LocalCOpsTypography,LocalKatanaComponent,LocalNavigator"
         )
       )
     ktfmt().googleStyle()

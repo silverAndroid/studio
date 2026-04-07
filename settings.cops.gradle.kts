@@ -18,4 +18,10 @@ include(":apps:cops:shared:components:button:ui")
 
 include(":apps:cops:shared:components:ui")
 
+include(":apps:cops:feature:home:api")
+
+include(":apps:cops:feature:home:impl")
+
+include(":apps:cops:feature:home:ui")
+
 includeSharedModules()
