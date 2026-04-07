@@ -26,20 +26,34 @@ import androidx.compose.ui.unit.dp
 import dev.rururu.cops.components.button.ui.ChunkyButton
 import dev.rururu.cops.components.ui.COpsTheme
 import dev.rururu.cops.components.ui.chunkyStyle
+import dev.rururu.cops.feature.auth.api.AuthRoute
 import dev.rururu.cops.icons.AppleIcon
 import dev.rururu.cops.icons.GoogleIcon
 import dev.rururu.cops.icons.ImportContactsIcon
-import dev.rururu.navigation.api.AuthRoute
+import io.github.jan.supabase.compose.auth.composable.GoogleDialogType
+import io.github.jan.supabase.compose.auth.composable.rememberSignInWithApple
+import io.github.jan.supabase.compose.auth.composable.rememberSignInWithGoogle
+import io.github.jan.supabase.compose.auth.composeAuth
 import katana.Screen
 import katana.katanaViewModel
 
 @Composable
 @Screen(navKey = AuthRoute::class)
 fun AuthScreen(modifier: Modifier = Modifier, viewModel: AuthViewModel = katanaViewModel()) {
+  val appleSignInState =
+    viewModel.supabaseClient.composeAuth.rememberSignInWithApple(
+      onResult = viewModel::onSignInResult
+    )
+  val googleSignInState =
+    viewModel.supabaseClient.composeAuth.rememberSignInWithGoogle(
+      onResult = viewModel::onSignInResult,
+      type = GoogleDialogType.BOTTOM_SHEET,
+    )
+
   AuthScreenContent(
     modifier = modifier.safeContentPadding(),
-    onGoogleSignInClick = viewModel::onGoogleSignInClick,
-    onAppleSignInClick = viewModel::onAppleSignInClick,
+    onGoogleSignInClick = { googleSignInState.startFlow() },
+    onAppleSignInClick = { appleSignInState.startFlow() },
   )
 }
 
