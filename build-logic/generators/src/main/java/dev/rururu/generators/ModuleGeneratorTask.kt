@@ -53,18 +53,18 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
       }
 
     val normalizedAppName = appName.orNull?.trim().orEmpty()
-    val requiresAppScope = moduleType == ModuleType.FEATURE
+    val requiresAppScope = moduleType == ModuleType.FEATURE || moduleType == ModuleType.COMMON
 
     if (requiresAppScope && normalizedAppName.isBlank()) {
       throw GradleException(
-        "Missing required -PappName=<app>. Feature modules must specify an app name."
+        "Missing required -PappName=<app>. Feature and Common modules must specify an app name."
       )
     }
 
     val moduleRelativePath =
       when (moduleType) {
         ModuleType.FEATURE -> "apps/$normalizedAppName/feature/$name"
-        ModuleType.COMMON -> "core/$name"
+        ModuleType.COMMON -> "apps/$normalizedAppName/shared/$name"
         ModuleType.STANDALONE -> name
         ModuleType.ICON -> "icons/${toHyphenCase(name)}"
       }
@@ -96,7 +96,7 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     }
 
     if (moduleType == ModuleType.ICON) {
-      val fixedPackageName = "dev.rururu.cops.icons"
+      val fixedPackageName = "dev.rururu.icons"
       val packagePath = fixedPackageName.replace(".", "/")
       val kotlinDir = File(moduleDir, "src/commonMain/kotlin/$packagePath")
       kotlinDir.mkdirs()
@@ -194,26 +194,29 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     moduleType: ModuleType,
     submodule: SubmoduleType?,
   ): String {
-    val isIconModule = moduleType == ModuleType.ICON
-    val appScopedPrefix = appName.orNull?.trim()?.takeIf { it.isNotBlank() }?.let { "apps/$it/" }
-    val namespacePath =
-      if (appScopedPrefix != null && moduleRelativePath.startsWith(appScopedPrefix)) {
-        moduleRelativePath.removePrefix(appScopedPrefix)
-      } else {
-        moduleRelativePath
-      }
-
-    if (isIconModule) {
-      return "dev.rururu.cops.icons.${toHyphenCase(moduleName.get()).replace("-", "")}"
+    if (moduleType == ModuleType.ICON) {
+      return "dev.rururu.icons.${toHyphenCase(moduleName.get()).replace("-", "")}"
     }
 
-    val moduleNamespace = namespacePath.replace("/", ".").replace("-", "_")
-    val namespacePrefix = "dev.rururu.cops"
+    val app = appName.orNull?.trim().orEmpty()
+    val rawNamespacePath =
+      when (moduleType) {
+        ModuleType.FEATURE -> moduleRelativePath.removePrefix("apps/$app/")
+
+        ModuleType.COMMON -> {
+          val sharedPath = moduleRelativePath.removePrefix("apps/$app/shared/")
+          "$app/$sharedPath"
+        }
+
+        else -> moduleRelativePath
+      }
+
+    val namespacePath = rawNamespacePath.replace("/", ".").replace("-", "_")
 
     return if (submodule == null) {
-      "$namespacePrefix.$moduleNamespace"
+      "dev.rururu.$namespacePath"
     } else {
-      "$namespacePrefix.$moduleNamespace.$submodule"
+      "dev.rururu.$namespacePath.$submodule"
     }
   }
 
