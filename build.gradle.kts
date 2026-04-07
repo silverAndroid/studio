@@ -104,7 +104,7 @@ tasks.register("verifyScreenshots") {
   }
   dependsOn(
     ":apps:cops:feature:auth:ui:verifyRoborazziAndroidHostTest",
-    ":core:components:button:ui:verifyRoborazziAndroidHostTest",
+    ":apps:cops:shared:components:button:ui:verifyRoborazziAndroidHostTest",
   )
 }
 
@@ -116,6 +116,6 @@ tasks.register("recordScreenshots") {
   }
   dependsOn(
     ":apps:cops:feature:auth:ui:syncRoborazziScreenshots",
-    ":core:components:button:ui:syncRoborazziScreenshots",
+    ":apps:cops:shared:components:button:ui:syncRoborazziScreenshots",
   )
 }

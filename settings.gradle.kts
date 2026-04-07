@@ -1,4 +1,4 @@
-rootProject.name = "cops"
+rootProject.name = "studio"
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 

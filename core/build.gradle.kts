@@ -9,7 +9,7 @@ plugins {
 
 kotlin {
   android {
-    namespace = "dev.rururu.cops.core"
+    namespace = "dev.rururu.core"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
     minSdk = libs.versions.android.minSdk.get().toInt()
   }
