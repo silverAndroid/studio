@@ -1,4 +1,4 @@
-package dev.rururu.cops
+package dev.rururu
 
 interface Platform {
   val name: String

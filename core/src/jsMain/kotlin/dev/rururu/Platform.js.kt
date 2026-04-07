@@ -1,4 +1,4 @@
-package dev.rururu.cops
+package dev.rururu
 
 class JsPlatform : Platform {
   override val name: String = "Web with Kotlin/JS"

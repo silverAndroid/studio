@@ -1,4 +1,4 @@
-package dev.rururu.cops
+package dev.rururu
 
 import platform.UIKit.UIDevice
 

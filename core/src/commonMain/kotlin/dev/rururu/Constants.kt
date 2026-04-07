@@ -1,3 +1,3 @@
-package dev.rururu.cops
+package dev.rururu
 
 const val SERVER_PORT = 8080

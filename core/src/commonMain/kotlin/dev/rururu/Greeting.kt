@@ -1,4 +1,4 @@
-package dev.rururu.cops
+package dev.rururu
 
 class Greeting {
   private val platform = getPlatform()
