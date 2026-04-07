@@ -26,8 +26,14 @@ android {
 }
 
 dependencies {
+  implementation(projects.apps.grimoire.feature.auth.api)
+  implementation(projects.apps.grimoire.feature.auth.impl)
+  implementation(projects.apps.grimoire.feature.home.api)
+  implementation(projects.apps.grimoire.feature.home.impl)
   implementation(projects.apps.grimoire.shared)
+  implementation(projects.apps.grimoire.shared.jellyfin.impl)
 
+  compileOnly(libs.navigation3)
   implementation(libs.androidx.activity.compose)
 
   debugImplementation(libs.compose.uiTooling)

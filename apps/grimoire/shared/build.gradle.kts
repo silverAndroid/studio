@@ -25,9 +25,12 @@ kotlin {
       implementation(libs.compose.uiToolingPreview)
 
       implementation(libs.androidx.activity.compose)
+      implementation(libs.jellyfin)
     }
 
     commonMain.dependencies {
+      implementation(projects.apps.grimoire.feature.auth.ui)
+      implementation(projects.apps.grimoire.feature.home.ui)
       implementation(projects.core.katana.core)
 
       implementation(libs.compose.components.resources)

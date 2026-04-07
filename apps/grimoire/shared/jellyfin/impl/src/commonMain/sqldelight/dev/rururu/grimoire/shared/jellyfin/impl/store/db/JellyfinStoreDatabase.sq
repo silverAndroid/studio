@@ -1,0 +1,70 @@
+CREATE TABLE session_cache (
+  cache_key TEXT NOT NULL PRIMARY KEY,
+  server_url TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  access_token TEXT NOT NULL,
+  user_name TEXT
+);
+
+selectSession:
+SELECT server_url, user_id, access_token, user_name
+FROM session_cache
+WHERE cache_key = ?;
+
+upsertSession:
+INSERT OR REPLACE INTO session_cache(cache_key, server_url, user_id, access_token, user_name)
+VALUES (?, ?, ?, ?, ?);
+
+clearSession:
+DELETE FROM session_cache
+WHERE cache_key = ?;
+
+clearAllSessions:
+DELETE FROM session_cache;
+
+CREATE TABLE user_cache (
+  user_id TEXT NOT NULL PRIMARY KEY,
+  username TEXT NOT NULL,
+  display_name TEXT
+);
+
+selectUser:
+SELECT user_id, username, display_name
+FROM user_cache
+WHERE user_id = ?;
+
+upsertUser:
+INSERT OR REPLACE INTO user_cache(user_id, username, display_name)
+VALUES (?, ?, ?);
+
+clearUser:
+DELETE FROM user_cache
+WHERE user_id = ?;
+
+clearAllUsers:
+DELETE FROM user_cache;
+
+CREATE TABLE media_cache (
+  query_key TEXT NOT NULL,
+  media_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  type TEXT NOT NULL,
+  PRIMARY KEY(query_key, media_id)
+);
+
+selectMediaByQuery:
+SELECT media_id, title, type
+FROM media_cache
+WHERE query_key = ?
+ORDER BY title;
+
+replaceMediaByQueryDelete:
+DELETE FROM media_cache
+WHERE query_key = ?;
+
+insertMedia:
+INSERT OR REPLACE INTO media_cache(query_key, media_id, title, type)
+VALUES (?, ?, ?, ?);
+
+clearAllMedia:
+DELETE FROM media_cache;
