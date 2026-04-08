@@ -24,10 +24,4 @@ interface KatanaSubcomponent {
   fun registerEntries(scope: EntryProviderScope<NavKey>, component: KatanaComponent)
 
   fun registerNavKeySubclasses(builder: PolymorphicModuleBuilder<NavKey>)
-
-  fun injectAndroidEntry(
-    entryClassName: String,
-    target: Any,
-    extras: CreationExtras = CreationExtras.Empty,
-  ) {}
 }

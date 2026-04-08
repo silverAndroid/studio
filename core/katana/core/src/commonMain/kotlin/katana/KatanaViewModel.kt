@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.NavKey
 import kotlin.reflect.KClass
 
 /** Keys for Katana specific [CreationExtras]. */
@@ -15,7 +16,6 @@ object KatanaCreationExtras {
   val APPLICATION_CONTEXT = object : CreationExtras.Key<Any> {}
   val ACTIVITY_CONTEXT = object : CreationExtras.Key<Any> {}
   val ACTIVITY = object : CreationExtras.Key<Any> {}
-  val ANDROID_ENTRY_INSTANCE = object : CreationExtras.Key<Any> {}
 }
 
 /** Interface to be implemented by the generated KatanaComponent to provide ViewModel factories. */

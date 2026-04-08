@@ -6,6 +6,8 @@ plugins {
 dependencies {
   implementation(projects.core.katana.core)
 
+  implementation(libs.kotlinpoet)
+  implementation(libs.kotlinpoet.ksp)
   implementation(libs.ksp)
   implementation(libs.ksp.api)
 

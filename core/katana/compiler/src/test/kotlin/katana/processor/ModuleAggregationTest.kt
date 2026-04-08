@@ -528,14 +528,14 @@ class ModuleAggregationTest {
     val content = generatedSubcomponent.readText()
 
     assertTrue(
-      content.contains(
+      !content.contains(
         "override fun injectAndroidEntry(entryClassName: String, target: Any, extras: CreationExtras)"
       ),
-      "Expected generated android entrypoint injection method",
+      "Expected android entrypoint injection method to be removed",
     )
     assertTrue(
-      content.contains("entry.logger = provide(\"katana.app.Logger\", extras) as Logger"),
-      "Expected generated member assignment for @Inject property",
+      !content.contains("entry.logger = provide(\"katana.app.Logger\", extras) as Logger"),
+      "Expected android entrypoint member assignment generation to be removed",
     )
   }
 

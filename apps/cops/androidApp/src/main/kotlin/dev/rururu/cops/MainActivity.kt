@@ -25,14 +25,6 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
 
     val component = KatanaComponent()
-    component.injectAndroidEntry(
-      this,
-      component.createAndroidEntryExtras(
-        applicationContext = applicationContext,
-        activityContext = this,
-        activity = this,
-      ),
-    )
     supabaseClient = component.inject(SupabaseClient::class)
     maybeHandleAuthDeeplink(intent)
 

@@ -888,7 +888,7 @@ class KatanaProcessorTest {
   }
 
   @Test
-  fun `test navigator injection is rejected for android entry property`() {
+  fun `test KatanaAndroidEntryPoint has no processor effect`() {
     val source =
       SourceFile.kotlin(
         "NavigatorInAndroidEntry.kt",
@@ -918,12 +918,7 @@ class KatanaProcessorTest {
       }
 
     val result = compilation.compile()
-    assertTrue(result.exitCode != KotlinCompilation.ExitCode.OK)
-    val output = outputStream.toString()
-    assertTrue(
-      output.contains("Navigator can only be injected into @KatanaViewModel classes"),
-      "Expected Navigator injection restriction error. Actual: $output",
-    )
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, outputStream.toString())
   }
 
   @Test
@@ -1042,7 +1037,7 @@ class KatanaProcessorTest {
   }
 
   @Test
-  fun `test snackbar channel injection is rejected for android entry property`() {
+  fun `test KatanaAndroidEntryPoint does not enforce snackbar restriction`() {
     val source =
       SourceFile.kotlin(
         "SnackbarInAndroidEntry.kt",
@@ -1072,12 +1067,7 @@ class KatanaProcessorTest {
       }
 
     val result = compilation.compile()
-    assertTrue(result.exitCode != KotlinCompilation.ExitCode.OK)
-    val output = outputStream.toString()
-    assertTrue(
-      output.contains("SnackbarChannel can only be injected into @KatanaViewModel classes"),
-      "Expected SnackbarChannel injection restriction error. Actual: $output",
-    )
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, outputStream.toString())
   }
 
   @Test

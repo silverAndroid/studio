@@ -17,6 +17,7 @@ jellyfin-kotlin-sdk = "1.8.7"
 junit = "4.13.2"
 kotlin = "2.3.20"
 kotlin-compile-testing = "0.12.1"
+kotlinpoet = "1.18.1"
 kotlinx-serialization = "1.9.0"
 ksp = "2.3.6"
 ktor = "3.3.3"
@@ -58,6 +59,8 @@ kotlin-compile-testing-ksp = { group = "dev.zacsweers.kctfork", name = "ksp", ve
 kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-testJunit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
+kotlinpoet = { module = "com.squareup:kotlinpoet", version.ref = "kotlinpoet" }
+kotlinpoet-ksp = { module = "com.squareup:kotlinpoet-ksp", version.ref = "kotlinpoet" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version = "1.10.2" }
 kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "kotlinx-serialization" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
