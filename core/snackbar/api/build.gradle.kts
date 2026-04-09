@@ -23,7 +23,11 @@ kotlin {
   @OptIn(ExperimentalWasmDsl::class) wasmJs { browser() }
 
   sourceSets {
-    commonMain.dependencies { api(libs.kotlinx.coroutines.core) }
+    commonMain.dependencies {
+      implementation(projects.core.katana.core)
+
+      implementation(libs.kotlinx.coroutines.core)
+    }
     commonTest.dependencies { implementation(libs.kotlin.test) }
   }
 }
