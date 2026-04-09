@@ -28,8 +28,14 @@ kotlin {
   sourceSets {
     commonMain.dependencies {
       implementation(projects.apps.cops.feature.home.api)
+      implementation(projects.apps.cops.shared.components.button.ui)
+      implementation(projects.apps.cops.shared.ui)
       implementation(projects.core.katana.core)
       implementation(projects.core.navigation.api)
+      implementation(projects.icons.add)
+      implementation(projects.icons.arrowForward)
+      implementation(projects.icons.close)
+      implementation(projects.icons.remove)
 
       implementation(libs.compose.components.resources)
       implementation(libs.compose.foundation)
@@ -63,7 +69,7 @@ dependencies {
 roborazzi {
   generateComposePreviewRobolectricTests {
     enable = true
-    packages = listOf("dev.rururu.feature.home.ui")
+    packages = listOf("dev.rururu.cops.feature.home.ui")
     robolectricConfig = mapOf("sdk" to "[32]")
     includePrivatePreviews = true
   }

@@ -27,6 +27,7 @@ kotlin {
   sourceSets {
     commonMain.dependencies {
       implementation(projects.apps.cops.shared.ui)
+      implementation(projects.icons.add)
 
       implementation(libs.compose.components.resources)
       implementation(libs.compose.foundation)

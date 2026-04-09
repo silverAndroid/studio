@@ -26,6 +26,10 @@ val includeSharedModules: () -> Unit = {
   includeIfExists(":icons:apple")
   includeIfExists(":icons:google")
   includeIfExists(":icons:import-contacts")
+  includeIfExists(":icons:close")
+  includeIfExists(":icons:add")
+  includeIfExists(":icons:remove")
+  includeIfExists(":icons:arrow-forward")
 }
 
 settings.extensions.extraProperties["includeCommonAppModules"] = includeCommonAppModules
