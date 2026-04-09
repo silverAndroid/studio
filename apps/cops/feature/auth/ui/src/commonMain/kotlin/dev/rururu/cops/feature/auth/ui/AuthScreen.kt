@@ -102,11 +102,11 @@ fun AuthScreenContent(
         Modifier.fillMaxWidth(),
         containerColor = COpsTheme.colors.background,
         contentColor = COpsTheme.colors.text,
-      ) { style, color ->
+      ) {
         Row {
-          Icon(GoogleIcon, contentDescription = null, tint = color)
+          Icon(GoogleIcon, contentDescription = null)
           Spacer(Modifier.width(16.dp))
-          Text("Sign in with Google", style = style, color = color)
+          Text("Sign in with Google")
         }
       }
       Spacer(Modifier.height(8.dp))
@@ -115,11 +115,11 @@ fun AuthScreenContent(
         Modifier.fillMaxWidth(),
         containerColor = COpsTheme.colors.text,
         contentColor = COpsTheme.colors.surface,
-      ) { style, color ->
+      ) {
         Row {
-          Icon(AppleIcon, contentDescription = null, tint = color)
+          Icon(AppleIcon, contentDescription = null)
           Spacer(Modifier.width(16.dp))
-          Text("Sign in with Apple", style = style, color = color)
+          Text("Sign in with Apple")
         }
       }
     }

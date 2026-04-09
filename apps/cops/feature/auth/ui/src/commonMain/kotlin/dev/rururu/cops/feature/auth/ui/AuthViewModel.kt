@@ -20,6 +20,7 @@ constructor(
   private val snackbarChannel: SnackbarChannel,
 ) : ViewModel() {
   fun onSignInResult(result: NativeSignInResult) {
+    println("onSignInResult: $result")
     when (result) {
       is NativeSignInResult.Success -> navigator.replace(HomeRoute)
       is NativeSignInResult.ClosedByUser -> println("Sign-in canceled")
