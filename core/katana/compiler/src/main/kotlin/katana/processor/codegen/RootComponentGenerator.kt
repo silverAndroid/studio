@@ -1,215 +1,403 @@
 package katana.processor.codegen
 
 import com.google.devtools.ksp.processing.CodeGenerator
-import com.google.devtools.ksp.processing.Dependencies
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSFile
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
-import java.io.OutputStream
+import com.squareup.kotlinpoet.AnnotationSpec
+import com.squareup.kotlinpoet.ClassName
+import com.squareup.kotlinpoet.CodeBlock
+import com.squareup.kotlinpoet.FileSpec
+import com.squareup.kotlinpoet.FunSpec
+import com.squareup.kotlinpoet.KModifier
+import com.squareup.kotlinpoet.ParameterSpec
+import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import com.squareup.kotlinpoet.PropertySpec
+import com.squareup.kotlinpoet.STRING
+import com.squareup.kotlinpoet.TypeSpec
+import com.squareup.kotlinpoet.TypeVariableName
+import com.squareup.kotlinpoet.ksp.writeTo
+import katana.processor.model.KatanaAppModel
 import katana.processor.model.SubcomponentDescriptor
 
 class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
-  enum class KatanaAppSignature {
-    NO_ARGS,
-    CONTENT_LAMBDA,
-    INVALID,
-  }
 
   fun generate(
     descriptors: List<SubcomponentDescriptor>,
     katanaApps: List<KSAnnotated>,
     sourceFiles: List<KSFile>,
     supportsNavigatorProvision: Boolean,
-    resolveKatanaAppSignature: (KSFunctionDeclaration) -> KatanaAppSignature,
+    resolveKatanaAppSignature: (KSFunctionDeclaration) -> KatanaAppModel,
   ) {
     val packageName = "katana.generated"
     val className = "KatanaComponent"
+    val componentClass = ClassName(packageName, className)
 
-    val file: OutputStream =
-      try {
-        codeGenerator.createNewFile(
-          dependencies = Dependencies(false, *sourceFiles.toTypedArray()),
-          packageName = packageName,
-          fileName = className,
-        )
-      } catch (_: Exception) {
-        return
-      }
-
-    file.use { outputStream ->
-      val writer = outputStream.bufferedWriter()
-      writer.write("package $packageName\n\n")
-      writer.write(
-        """
-        import androidx.compose.runtime.Composable
-        import androidx.compose.runtime.remember
-        import androidx.compose.runtime.CompositionLocalProvider
-        import androidx.lifecycle.ViewModel
-        import androidx.lifecycle.ViewModelProvider
-        import androidx.lifecycle.viewmodel.CreationExtras
-        import androidx.lifecycle.viewmodel.MutableCreationExtras
-        import androidx.navigation3.runtime.EntryProviderScope
-        import androidx.navigation3.runtime.NavKey
-        import androidx.navigation3.runtime.rememberNavBackStack
-        import androidx.navigation3.ui.NavDisplay
-        import androidx.navigation3.runtime.entryProvider
-        import androidx.savedstate.serialization.SavedStateConfiguration
-        import katana.KatanaCreationExtras
-        import katana.KatanaSubcomponent
-        import katana.ViewModelFactoryProvider
-        import kotlinx.serialization.modules.SerializersModule
-        import kotlinx.serialization.modules.polymorphic
-        import kotlin.reflect.KClass
-        """
-          .trimIndent()
-      )
-      writer.write("\n")
-
-      descriptors
-        .map { it.subcomponentQualifiedName }
-        .distinct()
-        .forEach { fqcn -> writer.write("import $fqcn\n") }
-      if (supportsNavigatorProvision) {
-        writer.write("import dev.rururu.navigation.api.LocalNavigator\n")
-        writer.write("import dev.rururu.navigation.api.Navigator\n")
-        writer.write("import dev.rururu.navigation.impl.NavigatorRuntimeHolder\n")
-      }
-      writer.write("\n")
-
-      writer.write("class $className : katana.KatanaComponent, ViewModelFactoryProvider {\n")
-      writer.write("    internal val subcomponents: List<KatanaSubcomponent> = listOf(\n")
-      descriptors.forEachIndexed { index, descriptor ->
-        val simple = descriptor.subcomponentQualifiedName.substringAfterLast('.')
-        writer.write("        $simple()")
-        if (index < descriptors.lastIndex) writer.write(",")
-        writer.write("\n")
-      }
-      writer.write("    )\n\n")
-
-      writer.write(
-        "    private fun componentExtras(base: CreationExtras): CreationExtras = MutableCreationExtras(base).apply { set(KatanaCreationExtras.COMPONENT, this@$className) }\n\n"
-      )
-
-      writer.write("    fun registerEntries(scope: EntryProviderScope<NavKey>) {\n")
-      writer.write("        subcomponents.forEach { it.registerEntries(scope, this) }\n")
-      writer.write("    }\n\n")
-
-      writer.write("    @Suppress(\"UNCHECKED_CAST\")\n")
-      writer.write("    override fun <T : Any> inject(clazz: KClass<T>): T {\n")
-      writer.write(
-        "        val key = clazz.qualifiedName ?: error(\"Cannot inject unnamed class: ${'$'}{clazz}\")\n"
-      )
-      writer.write("        val owner = subcomponents.firstOrNull { it.canProvide(key) }\n")
-      writer.write("            ?: error(\"Unknown dependency class: ${'$'}{key}\")\n")
-      writer.write(
-        "        return owner.provide(key, componentExtras(CreationExtras.Empty)) as T\n"
-      )
-      writer.write("    }\n\n")
-
-      writer.write(
-        "    override fun <T : ViewModel> getFactory(modelClass: KClass<T>, extras: CreationExtras): ViewModelProvider.Factory {\n"
-      )
-      writer.write(
-        "        val key = modelClass.qualifiedName ?: error(\"Cannot create unnamed ViewModel: ${'$'}{modelClass}\")\n"
-      )
-      writer.write("        val owner = subcomponents.firstOrNull { it.canCreateViewModel(key) }\n")
-      writer.write("            ?: error(\"Unknown ViewModel class: ${'$'}{key}\")\n")
-      writer.write("        return owner.getFactory(key, componentExtras(extras))\n")
-      writer.write(
-        "            ?: error(\"No factory returned for ViewModel class: ${'$'}{key}\")\n"
-      )
-      writer.write("    }\n")
-      writer.write("}\n\n")
-
-      writer.write(
-        "fun EntryProviderScope<NavKey>.getKatanaEntryProvider(component: katana.KatanaComponent) {\n"
-      )
-      writer.write("    val katanaComponent = component as $className\n")
-      writer.write("    katanaComponent.registerEntries(this)\n")
-      writer.write("}\n\n")
-
-      writer.write(
-        "fun getKatanaSavedStateConfiguration(component: $className): SavedStateConfiguration {\n"
-      )
-      writer.write("    return SavedStateConfiguration {\n")
-      writer.write("        serializersModule = SerializersModule {\n")
-      writer.write("            polymorphic(NavKey::class) {\n")
-      writer.write(
-        "                component.subcomponents.forEach { it.registerNavKeySubclasses(this) }\n"
-      )
-      writer.write("            }\n")
-      writer.write("        }\n")
-      writer.write("    }\n")
-      writer.write("}\n\n")
-
-      katanaApps.filterIsInstance<KSFunctionDeclaration>().forEach { appFunction ->
-        val appName = appFunction.simpleName.asString()
-        val appPackage = appFunction.packageName.asString()
-        val signature = resolveKatanaAppSignature(appFunction)
-        if (signature == KatanaAppSignature.INVALID) return@forEach
-
-        writer.write("@Composable\n")
-        writer.write("fun rememberKatanaComponent(): $className = remember { $className() }\n\n")
-
-        writer.write("@Composable\n")
-        writer.write(
-          "fun Katana_$appName(component: $className = rememberKatanaComponent(), vararg initialBackStack: NavKey) {\n"
-        )
-        writer.write("    val config = remember { getKatanaSavedStateConfiguration(component) }\n")
-        writer.write("    val backStack = rememberNavBackStack(config, *initialBackStack)\n")
-        if (supportsNavigatorProvision) {
-          writer.write(
-            "    val navigatorFactory = remember(component) { component.inject(Navigator.Factory::class) }\n"
-          )
-          writer.write(
-            "    val navigator = remember(component, backStack) { navigatorFactory.create(backStack) }\n"
-          )
-          writer.write("    NavigatorRuntimeHolder.publish(navigator)\n")
-        }
-        writer.write("    component.Provide {\n")
-        if (supportsNavigatorProvision) {
-          writer.write("        CompositionLocalProvider(LocalNavigator provides navigator) {\n")
-        }
-
-        when (signature) {
-          KatanaAppSignature.NO_ARGS -> {
-            writer.write("        NavDisplay(\n")
-            writer.write("            backStack = backStack,\n")
-            writer.write(
-              "            onBack = { if (backStack.size > 1) backStack.removeLast() },\n"
-            )
-            writer.write(
-              "            entryProvider = entryProvider { getKatanaEntryProvider(component) }\n"
-            )
-            writer.write("        )\n")
-            writer.write("        $appPackage.$appName()\n")
+    val fileSpec =
+      FileSpec.builder(packageName, className)
+        .addImport("androidx.compose.runtime", "remember")
+        .addImport("androidx.compose.runtime", "CompositionLocalProvider")
+        .addImport("androidx.navigation3.runtime", "rememberNavBackStack")
+        .addImport("androidx.navigation3.runtime", "entryProvider")
+        .addImport("androidx.navigation3.ui", "NavDisplay")
+        .addImport("kotlinx.serialization.modules", "SerializersModule")
+        .addImport("kotlinx.serialization.modules", "polymorphic")
+        .apply {
+          if (supportsNavigatorProvision) {
+            addImport("dev.rururu.navigation.api", "LocalNavigator")
+            addImport("dev.rururu.navigation.api", "Navigator")
+            addImport("dev.rururu.navigation.impl", "NavigatorRuntimeHolder")
           }
+        }
+        .addType(buildRootType(componentClass, descriptors))
+        .addFunction(buildEntryProviderFunction(componentClass))
+        .addFunction(buildSavedStateFunction(componentClass))
+        .addFunction(buildRememberComponentFunction(componentClass))
+        .apply {
+          katanaApps.filterIsInstance<KSFunctionDeclaration>().forEach { appFunction ->
+            val appName = appFunction.simpleName.asString()
+            val appPackage = appFunction.packageName.asString()
+            val appModel = resolveKatanaAppSignature(appFunction)
 
-          KatanaAppSignature.CONTENT_LAMBDA -> {
-            writer.write("        $appPackage.$appName {\n")
-            writer.write("            NavDisplay(\n")
-            writer.write("                backStack = backStack,\n")
-            writer.write(
-              "                onBack = { if (backStack.size > 1) backStack.removeLast() },\n"
+            addFunction(
+              buildKatanaAppWrapperFunction(
+                className = className,
+                appPackage = appPackage,
+                appName = appName,
+                appModel = appModel,
+                supportsNavigatorProvision = supportsNavigatorProvision,
+                includeForwardedParameters = false,
+              )
             )
-            writer.write(
-              "                entryProvider = entryProvider { getKatanaEntryProvider(component) }\n"
-            )
-            writer.write("            )\n")
-            writer.write("        }\n")
+
+            if (appModel.forwardedParameters.isNotEmpty()) {
+              addFunction(
+                buildKatanaAppWrapperFunction(
+                  className = className,
+                  appPackage = appPackage,
+                  appName = appName,
+                  appModel = appModel,
+                  supportsNavigatorProvision = supportsNavigatorProvision,
+                  includeForwardedParameters = true,
+                )
+              )
+            }
           }
-
-          KatanaAppSignature.INVALID -> Unit
         }
+        .build()
 
-        if (supportsNavigatorProvision) {
-          writer.write("        }\n")
-        }
-        writer.write("    }\n")
-        writer.write("}\n\n")
-      }
-
-      writer.flush()
+    try {
+      fileSpec.writeTo(
+        codeGenerator = codeGenerator,
+        aggregating = false,
+        originatingKSFiles = sourceFiles,
+      )
+    } catch (_: Exception) {
+      return
     }
+  }
+
+  private fun buildRootType(
+    componentClass: ClassName,
+    descriptors: List<SubcomponentDescriptor>,
+  ): TypeSpec {
+    val listOfSubcomponents =
+      ClassName("kotlin.collections", "List").parameterizedBy(CodegenPoetSupport.katanaSubcomponent)
+
+    val setOfString = ClassName("kotlin.collections", "Set").parameterizedBy(STRING)
+
+    val singletonInstancesType =
+      ClassName("kotlin.collections", "MutableMap")
+        .parameterizedBy(STRING, ClassName("kotlin", "Any"))
+
+    val rootTypeBuilder =
+      TypeSpec.classBuilder(componentClass)
+        .addSuperinterface(CodegenPoetSupport.katanaComponent)
+        .addSuperinterface(CodegenPoetSupport.viewModelFactoryProvider)
+        .addProperty(
+          PropertySpec.builder("singletonInstances", singletonInstancesType, KModifier.PRIVATE)
+            .initializer("mutableMapOf()")
+            .build()
+        )
+        .addProperty(
+          PropertySpec.builder("subcomponents", listOfSubcomponents)
+            .addModifiers(KModifier.INTERNAL)
+            .initializer(
+              CodeBlock.builder()
+                .add("listOf(\n")
+                .apply {
+                  descriptors.forEachIndexed { index, descriptor ->
+                    add("  %T()", fqcnOrGuess(descriptor.subcomponentQualifiedName))
+                    if (index < descriptors.lastIndex) add(",")
+                    add("\n")
+                  }
+                }
+                .add(")")
+                .build()
+            )
+            .build()
+        )
+
+    val singletonProviderKeys = descriptors.flatMap { it.singletonProviderKeys }.distinct().sorted()
+    rootTypeBuilder.addProperty(
+      PropertySpec.builder("singletonProviderKeys", setOfString, KModifier.PRIVATE)
+        .initializer(
+          if (singletonProviderKeys.isEmpty()) {
+            CodeBlock.of("emptySet()")
+          } else {
+            CodeBlock.builder()
+              .add("setOf(\n")
+              .apply {
+                singletonProviderKeys.forEachIndexed { index, key ->
+                  add("  %S", key)
+                  if (index < singletonProviderKeys.lastIndex) add(",")
+                  add("\n")
+                }
+              }
+              .add(")")
+              .build()
+          }
+        )
+        .build()
+    )
+
+    return rootTypeBuilder
+      .addFunction(buildComponentExtrasFunction(componentClass))
+      .addFunction(buildSingletonGetOrCreateFunction())
+      .addFunction(buildRegisterEntriesFunction())
+      .addFunction(buildInjectFunction())
+      .addFunction(buildGetFactoryFunction())
+      .build()
+  }
+
+  private fun buildComponentExtrasFunction(componentClass: ClassName): FunSpec =
+    FunSpec.builder("componentExtras")
+      .addModifiers(KModifier.PRIVATE)
+      .addParameter("base", CodegenPoetSupport.creationExtras)
+      .returns(CodegenPoetSupport.creationExtras)
+      .addCode(
+        "return %T(base).apply { set(%T.COMPONENT, this@%T) }\n",
+        CodegenPoetSupport.mutableCreationExtras,
+        CodegenPoetSupport.katanaCreationExtras,
+        componentClass,
+      )
+      .build()
+
+  private fun buildSingletonGetOrCreateFunction(): FunSpec =
+    FunSpec.builder("singletonGetOrCreate")
+      .addTypeVariable(TypeVariableName("T", ClassName("kotlin", "Any")))
+      .addModifiers(KModifier.PRIVATE)
+      .addAnnotation(
+        AnnotationSpec.builder(Suppress::class).addMember("%S", "UNCHECKED_CAST").build()
+      )
+      .addParameter("key", STRING)
+      .addParameter(
+        "create",
+        ClassName("kotlin", "Function0").parameterizedBy(TypeVariableName("T")),
+      )
+      .returns(TypeVariableName("T"))
+      .addCode(
+        "return synchronized(singletonInstances) { singletonInstances.getOrPut(key) { create() } as T }\n"
+      )
+      .build()
+
+  private fun buildRegisterEntriesFunction(): FunSpec =
+    FunSpec.builder("registerEntries")
+      .addParameter(
+        "scope",
+        CodegenPoetSupport.entryProviderScope.parameterizedBy(CodegenPoetSupport.navKey),
+      )
+      .addCode("subcomponents.forEach { it.registerEntries(scope, this) }\n")
+      .build()
+
+  private fun buildInjectFunction(): FunSpec =
+    FunSpec.builder("inject")
+      .addModifiers(KModifier.OVERRIDE)
+      .addTypeVariable(TypeVariableName("T", ClassName("kotlin", "Any")))
+      .addAnnotation(
+        AnnotationSpec.builder(Suppress::class).addMember("%S", "UNCHECKED_CAST").build()
+      )
+      .addParameter(
+        "clazz",
+        ClassName("kotlin.reflect", "KClass").parameterizedBy(TypeVariableName("T")),
+      )
+      .returns(TypeVariableName("T"))
+      .addCode(
+        """
+        val key = clazz.qualifiedName ?: error("Cannot inject unnamed class: ${'$'}{clazz}")
+        val owner = subcomponents.firstOrNull { it.canProvide(key) }
+            ?: error("Unknown dependency class: ${'$'}{key}")
+        return if (owner.isSingleton(key) || key in singletonProviderKeys) {
+            singletonGetOrCreate(key) { owner.provide(key, componentExtras(CreationExtras.Empty)) as T }
+        } else {
+            owner.provide(key, componentExtras(CreationExtras.Empty)) as T
+        }
+        """
+          .trimIndent() + "\n"
+      )
+      .build()
+
+  private fun buildGetFactoryFunction(): FunSpec =
+    FunSpec.builder("getFactory")
+      .addModifiers(KModifier.OVERRIDE)
+      .addTypeVariable(TypeVariableName("T", CodegenPoetSupport.viewModel))
+      .addParameter(
+        "modelClass",
+        ClassName("kotlin.reflect", "KClass").parameterizedBy(TypeVariableName("T")),
+      )
+      .addParameter("extras", CodegenPoetSupport.creationExtras)
+      .returns(CodegenPoetSupport.viewModelProvider.nestedClass("Factory"))
+      .addCode(
+        """
+        val key = modelClass.qualifiedName ?: error("Cannot create unnamed ViewModel: ${'$'}{modelClass}")
+        val owner = subcomponents.firstOrNull { it.canCreateViewModel(key) }
+            ?: error("Unknown ViewModel class: ${'$'}{key}")
+        return owner.getFactory(key, componentExtras(extras))
+            ?: error("No factory returned for ViewModel class: ${'$'}{key}")
+        """
+          .trimIndent() + "\n"
+      )
+      .build()
+
+  private fun buildEntryProviderFunction(componentClass: ClassName): FunSpec =
+    FunSpec.builder("getKatanaEntryProvider")
+      .receiver(CodegenPoetSupport.entryProviderScope.parameterizedBy(CodegenPoetSupport.navKey))
+      .addParameter("component", CodegenPoetSupport.katanaComponent)
+      .addCode(
+        """
+        val katanaComponent = component as %T
+        katanaComponent.registerEntries(this)
+        """
+          .trimIndent() + "\n",
+        componentClass,
+      )
+      .build()
+
+  private fun buildSavedStateFunction(componentClass: ClassName): FunSpec =
+    FunSpec.builder("getKatanaSavedStateConfiguration")
+      .addParameter("component", componentClass)
+      .returns(CodegenPoetSupport.savedStateConfiguration)
+      .addCode(
+        """
+        return SavedStateConfiguration {
+            serializersModule = SerializersModule {
+                polymorphic(NavKey::class) {
+                    component.subcomponents.forEach { it.registerNavKeySubclasses(this) }
+                }
+            }
+        }
+        """
+          .trimIndent() + "\n"
+      )
+      .build()
+
+  private fun buildRememberComponentFunction(componentClass: ClassName): FunSpec =
+    FunSpec.builder("rememberKatanaComponent")
+      .addAnnotation(AnnotationSpec.builder(CodegenPoetSupport.composable).build())
+      .returns(componentClass)
+      .addCode("return remember { %T() }\n", componentClass)
+      .build()
+
+  private fun buildKatanaAppWrapperFunction(
+    className: String,
+    appPackage: String,
+    appName: String,
+    appModel: KatanaAppModel,
+    supportsNavigatorProvision: Boolean,
+    includeForwardedParameters: Boolean,
+  ): FunSpec {
+    val componentClass = ClassName("katana.generated", className)
+    val builder =
+      FunSpec.builder("Katana_$appName")
+        .addAnnotation(AnnotationSpec.builder(CodegenPoetSupport.composable).build())
+
+    if (includeForwardedParameters) {
+      appModel.forwardedParameters.forEach { parameter ->
+        builder.addParameter(
+          ParameterSpec.builder(parameter.name, fqcnOrGuess(parameter.type)).build()
+        )
+      }
+    }
+
+    builder.addParameter(
+      ParameterSpec.builder("component", componentClass)
+        .defaultValue("rememberKatanaComponent()")
+        .build()
+    )
+    builder.addParameter(
+      ParameterSpec.builder("initialBackStack", CodegenPoetSupport.navKey)
+        .addModifiers(KModifier.VARARG)
+        .build()
+    )
+
+    val forwardedParameters =
+      if (includeForwardedParameters) appModel.forwardedParameters else emptyList()
+    val contentParameter = appModel.contentParameter
+
+    val body =
+      CodeBlock.builder()
+        .addStatement("val config = remember { getKatanaSavedStateConfiguration(component) }")
+        .addStatement("val backStack = rememberNavBackStack(config, *initialBackStack)")
+
+    if (supportsNavigatorProvision) {
+      body
+        .addStatement(
+          "val navigatorFactory = remember(component) { component.inject(Navigator.Factory::class) }"
+        )
+        .addStatement(
+          "val navigator = remember(component, backStack) { navigatorFactory.create(backStack) }"
+        )
+        .addStatement("NavigatorRuntimeHolder.publish(navigator)")
+    }
+
+    body.beginControlFlow("component.Provide")
+    if (supportsNavigatorProvision) {
+      body.beginControlFlow("CompositionLocalProvider(LocalNavigator provides navigator)")
+    }
+
+    body.add(
+      """
+      NavDisplay(
+        backStack = backStack,
+        onBack = { if (backStack.size > 1) backStack.removeLast() },
+        entryProvider = entryProvider { getKatanaEntryProvider(component) }
+      )
+      """
+        .trimIndent() + "\n"
+    )
+
+    if (contentParameter == null) {
+      body.add("%L.%L(\n", appPackage, appName)
+      forwardedParameters.forEach { parameter ->
+        body.add("  %N = %N,\n", parameter.name, parameter.name)
+      }
+      body.add(")\n")
+    } else {
+      body.add("%L.%L(\n", appPackage, appName)
+      forwardedParameters.forEach { parameter ->
+        body.add("  %N = %N,\n", parameter.name, parameter.name)
+      }
+      body.add("  %N = {\n", contentParameter.name)
+      body.add(
+        """
+        NavDisplay(
+          backStack = backStack,
+          onBack = { if (backStack.size > 1) backStack.removeLast() },
+          entryProvider = entryProvider { getKatanaEntryProvider(component) }
+        )
+        """
+          .trimIndent() + "\n"
+      )
+      body.add("  },\n")
+      body.add(")\n")
+    }
+
+    if (supportsNavigatorProvision) {
+      body.endControlFlow()
+    }
+    body.endControlFlow()
+
+    builder.addCode(body.build())
+    return builder.build()
   }
 }

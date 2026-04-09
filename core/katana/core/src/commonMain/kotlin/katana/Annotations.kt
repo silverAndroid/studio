@@ -32,11 +32,23 @@ annotation class Module
 @MustBeDocumented
 annotation class Provides
 
-/** Specifies the component(s) in which the annotated module should be installed. */
+/** Specifies the component in which the annotated binding should be installed. */
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.BINARY)
 @MustBeDocumented
 annotation class InstallIn(val value: KClass<*>)
+
+/**
+ * Marks a binding as app-wide singleton.
+ *
+ * Scope precedence:
+ * - `@InstallIn(SingletonComponent::class)` or `@Singleton` => singleton
+ * - otherwise bindings are screen-scoped by default.
+ */
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.BINARY)
+@MustBeDocumented
+annotation class Singleton
 
 /** Marks a ViewModel for injection and lifecycle management. */
 @Target(AnnotationTarget.CLASS)

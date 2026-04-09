@@ -1,5 +1,6 @@
 plugins {
   alias(libs.plugins.kotlinJvm)
+  alias(libs.plugins.kotlinSerialization)
   alias(libs.plugins.ksp)
 }
 
@@ -8,6 +9,7 @@ dependencies {
 
   implementation(libs.kotlinpoet)
   implementation(libs.kotlinpoet.ksp)
+  implementation(libs.kotlinx.serialization.json)
   implementation(libs.ksp)
   implementation(libs.ksp.api)
 

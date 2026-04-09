@@ -2,14 +2,27 @@ package katana.processor.codegen
 
 import com.google.devtools.ksp.getDeclaredFunctions
 import com.google.devtools.ksp.processing.CodeGenerator
-import com.google.devtools.ksp.processing.Dependencies
 import com.google.devtools.ksp.processing.KSPLogger
 import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
-import java.io.OutputStream
+import com.google.devtools.ksp.symbol.KSValueParameter
+import com.squareup.kotlinpoet.ANY
+import com.squareup.kotlinpoet.ClassName
+import com.squareup.kotlinpoet.CodeBlock
+import com.squareup.kotlinpoet.FileSpec
+import com.squareup.kotlinpoet.FunSpec
+import com.squareup.kotlinpoet.KModifier
+import com.squareup.kotlinpoet.MemberName
+import com.squareup.kotlinpoet.ParameterSpec
+import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import com.squareup.kotlinpoet.PropertySpec
+import com.squareup.kotlinpoet.STRING
+import com.squareup.kotlinpoet.TypeSpec
+import com.squareup.kotlinpoet.ksp.writeTo
 import katana.processor.KatanaProcessorException
 import katana.processor.model.BindingKey
+import katana.processor.model.BindingScope
 import katana.processor.model.ScreenInfo
 import katana.processor.util.findQualifier
 import katana.processor.util.getAnnotationsByType
@@ -19,6 +32,8 @@ class FeatureSubcomponentGenerator(
   private val codeGenerator: CodeGenerator,
   private val logger: KSPLogger,
 ) {
+  private data class ProviderEntry(val function: KSFunctionDeclaration, val scope: BindingScope)
+
   fun generate(
     sourceModuleId: String,
     featureSourcePackage: String,
@@ -31,373 +46,633 @@ class FeatureSubcomponentGenerator(
     val hashSeed = "$sourceModuleId|$featureSourcePackage"
     val className = "KatanaSubcomponent_${hashSeed.hashCode().absoluteValue.toString(16)}"
 
-    val file: OutputStream =
-      try {
-        codeGenerator.createNewFile(
-          dependencies =
-            Dependencies(
-              false,
-              *(modules + injectedClasses + viewModels)
-                .mapNotNull { it.containingFile }
-                .toTypedArray(),
-            ),
-          packageName = packageName,
-          fileName = className,
-        )
-      } catch (_: Exception) {
-        return "$packageName.$className"
-      }
-
     val injectableByFqcn =
       (injectedClasses + viewModels)
         .mapNotNull { decl -> decl.qualifiedName?.asString()?.let { it to decl } }
         .toMap()
 
-    val providerByReturnType =
-      linkedMapOf<BindingKey, Pair<KSClassDeclaration, KSFunctionDeclaration>>()
+    val providerByReturnType = linkedMapOf<BindingKey, ProviderEntry>()
     modules.forEach { module ->
+      val installInAnnotations = module.getAnnotationsByType("katana.InstallIn").toList()
+      val hasSingleton = module.getAnnotationsByType("katana.Singleton").any()
+      val installInTargetDecl =
+        installInAnnotations
+          .firstOrNull()
+          ?.arguments
+          ?.firstOrNull { it.name?.asString() == "value" }
+          ?.value
+          ?.let { value ->
+            when (value) {
+              is com.google.devtools.ksp.symbol.KSType ->
+                value.declaration.qualifiedName?.asString()
+
+              else -> value.toString()
+            }
+          }
+      val isInstallInSingleton = installInTargetDecl == "katana.SingletonComponent"
+      val moduleScope =
+        if (isInstallInSingleton || hasSingleton) BindingScope.SINGLETON else BindingScope.SCREEN
+
       module.getDeclaredFunctions().forEach { fn ->
         if (fn.getAnnotationsByType("katana.Provides").any()) {
           val returnType = fn.returnType?.resolve()?.declaration?.qualifiedName?.asString()
           if (returnType != null) {
-            providerByReturnType[BindingKey(returnType, findQualifier(fn))] = module to fn
+            val fnScope =
+              if (fn.getAnnotationsByType("katana.Singleton").any()) {
+                BindingScope.SINGLETON
+              } else {
+                moduleScope
+              }
+            providerByReturnType[BindingKey(returnType, findQualifier(fn))] =
+              ProviderEntry(function = fn, scope = fnScope)
           }
         }
       }
     }
 
-    file.use { outputStream ->
-      val writer = outputStream.bufferedWriter()
-      writer.write("package $packageName\n\n")
-      writer.write(
-        """
-        import androidx.lifecycle.ViewModel
-        import androidx.lifecycle.ViewModelProvider
-        import androidx.lifecycle.viewmodel.CreationExtras
-        import androidx.navigation3.runtime.EntryProviderScope
-        import androidx.navigation3.runtime.NavKey
-        import katana.KatanaComponent
-        import katana.KatanaCreationExtras
-        import katana.KatanaSubcomponent
-        import katana.katanaViewModel
-        import kotlinx.serialization.modules.PolymorphicModuleBuilder
-        import kotlinx.serialization.serializer
-        import kotlin.reflect.KClass
-        """
-          .trimIndent()
-      )
-      writer.write("\n")
-
-      val generatedImports = linkedSetOf<String>()
-      (modules + injectedClasses + viewModels).forEach { decl ->
-        decl.qualifiedName?.asString()?.let { generatedImports += it }
-      }
-      screens.forEach { screen ->
-        generatedImports += "${screen.packageName}.${screen.name}"
-        generatedImports += screen.navKeyQualifiedName
-      }
-      generatedImports.forEach { fqcn -> writer.write("import $fqcn\n") }
-      writer.write("\n")
-
-      val hasAndroidDependencies =
-        modules.any { module ->
-          module.getDeclaredFunctions().any { fn ->
-            fn.parameters.any { param ->
-              val paramFqcn = param.type.resolve().declaration.qualifiedName?.asString()
-              paramFqcn == "android.content.Context" || paramFqcn == "android.app.Activity"
-            }
-          }
-        } ||
-          providerByReturnType.keys.any { key ->
-            key.type == "android.content.Context" || key.type == "android.app.Activity"
-          }
-
-      writer.write("class $className : KatanaSubcomponent {\n")
-      writer.write("    override val sourceModuleId: String = \"$sourceModuleId\"\n\n")
-
-      modules.forEach { module ->
-        val moduleName = module.simpleName.asString()
-        val varName = moduleName.replaceFirstChar { it.lowercase() }
-        val initializer = if (module.classKind == ClassKind.OBJECT) moduleName else "$moduleName()"
-        writer.write("    private val $varName = $initializer\n")
-      }
-      if (modules.isNotEmpty()) writer.write("\n")
-
-      modules.forEach { module ->
-        val moduleName = module.simpleName.asString()
-        val varName = moduleName.replaceFirstChar { it.lowercase() }
-        module.getDeclaredFunctions().forEach { fn ->
-          if (fn.getAnnotationsByType("katana.Provides").any()) {
-            val fnName = fn.simpleName.asString()
-            val returnType = fn.returnType?.resolve()?.declaration?.qualifiedName?.asString()
-            if (returnType != null) {
-              val providerParams =
-                fn.parameters.joinToString(", ") { param ->
-                  val resolved = param.type.resolve()
-                  val paramFqcn = resolved.declaration.qualifiedName?.asString()
-                  val paramSimple = resolved.declaration.simpleName.asString()
-                  val paramQualifier = findQualifier(param)
-                  when {
-                    paramFqcn == "android.content.Context" &&
-                      paramQualifier == "katana.ApplicationContext" ->
-                      "extras[KatanaCreationExtras.APPLICATION_CONTEXT] as $paramFqcn"
-
-                    paramFqcn == "android.content.Context" &&
-                      paramQualifier == "katana.ActivityContext" ->
-                      "extras[KatanaCreationExtras.ACTIVITY_CONTEXT] as $paramFqcn"
-
-                    paramFqcn == "android.app.Activity" ->
-                      "extras[KatanaCreationExtras.ACTIVITY] as $paramFqcn"
-
-                    paramFqcn != null &&
-                      providerByReturnType.containsKey(BindingKey(paramFqcn, paramQualifier)) -> {
-                      val providerFn =
-                        providerByReturnType
-                          .getValue(BindingKey(paramFqcn, paramQualifier))
-                          .second
-                          .simpleName
-                          .asString()
-                      "$providerFn(extras)"
-                    }
-
-                    paramFqcn != null &&
-                      providerByReturnType.containsKey(BindingKey(paramFqcn, null)) -> {
-                      val providerFn =
-                        providerByReturnType
-                          .getValue(BindingKey(paramFqcn, null))
-                          .second
-                          .simpleName
-                          .asString()
-                      "$providerFn(extras)"
-                    }
-
-                    paramFqcn != null && injectableByFqcn.containsKey(paramFqcn) ->
-                      "provide$paramSimple(extras)"
-
-                    paramFqcn != null ->
-                      "(extras[KatanaCreationExtras.COMPONENT] as KatanaComponent).inject($paramFqcn::class)"
-
-                    else -> {
-                      val message =
-                        "[Katana] Unable to resolve @Provides parameter type for '${module.qualifiedName?.asString()}.${fn.simpleName.asString()}'."
-                      logger.error(message, fn)
-                      throw KatanaProcessorException(message)
-                    }
-                  }
-                }
-              writer.write(
-                "    private fun $fnName(extras: CreationExtras): $returnType = $varName.$fnName($providerParams)\n"
-              )
-            }
+    val hasAndroidDependencies =
+      modules.any { module ->
+        module.getDeclaredFunctions().any { fn ->
+          fn.parameters.any { param ->
+            val paramFqcn = param.type.resolve().declaration.qualifiedName?.asString()
+            paramFqcn == "android.content.Context" || paramFqcn == "android.app.Activity"
           }
         }
-      }
-      if (modules.isNotEmpty()) writer.write("\n")
-
-      (injectedClasses + viewModels).forEach { klass ->
-        val fnName = "provide${klass.simpleName.asString()}"
-        val simpleName = klass.simpleName.asString()
-        val params =
-          klass.primaryConstructor?.parameters?.joinToString(", ") { param ->
-            val resolved = param.type.resolve()
-            val paramFqcn = resolved.declaration.qualifiedName?.asString()
-            val paramSimple = resolved.declaration.simpleName.asString()
-            val paramQualifier = findQualifier(param)
-            val navForVm =
-              screens.find { it.viewModelQualifiedName == klass.qualifiedName?.asString() }
-            when {
-              navForVm != null && paramFqcn == navForVm.navKeyQualifiedName ->
-                "extras.get(KatanaCreationExtras.NAV_KEY) as $paramSimple"
-
-              paramFqcn != null &&
-                providerByReturnType.containsKey(BindingKey(paramFqcn, paramQualifier)) -> {
-                val providerFn =
-                  providerByReturnType
-                    .getValue(BindingKey(paramFqcn, paramQualifier))
-                    .second
-                    .simpleName
-                    .asString()
-                "$providerFn(extras)"
-              }
-
-              paramFqcn != null &&
-                providerByReturnType.containsKey(BindingKey(paramFqcn, null)) -> {
-                val providerFn =
-                  providerByReturnType
-                    .getValue(BindingKey(paramFqcn, null))
-                    .second
-                    .simpleName
-                    .asString()
-                "$providerFn(extras)"
-              }
-
-              paramFqcn != null && injectableByFqcn.containsKey(paramFqcn) ->
-                "provide$paramSimple(extras)"
-
-              else ->
-                if (paramFqcn != null) {
-                  "(extras[KatanaCreationExtras.COMPONENT] as KatanaComponent).inject($paramFqcn::class)"
-                } else {
-                  val message =
-                    "[Katana] Unable to resolve constructor parameter type for '${klass.qualifiedName?.asString()}' parameter '${param.name?.asString()}'."
-                  logger.error(message, klass)
-                  throw KatanaProcessorException(message)
-                }
-            }
-          } ?: ""
-        writer.write(
-          "    private fun $fnName(extras: CreationExtras): $simpleName = $simpleName($params)\n"
-        )
-      }
-
-      val providerKeys =
-        (providerByReturnType.keys.map { it.asStorageKey() } +
-            injectedClasses.mapNotNull {
-              it.qualifiedName?.asString()?.let { type -> BindingKey(type, null).asStorageKey() }
-            })
-          .distinct()
-          .sorted()
-      val viewModelKeys = viewModels.mapNotNull { it.qualifiedName?.asString() }.distinct().sorted()
-
-      writer.write("\n")
-      writer.write(
-        "    override fun canProvide(typeKey: String): Boolean = typeKey in EXPORTED_PROVIDER_KEYS\n"
-      )
-      writer.write("\n")
-      writer.write(
-        "    override fun provide(typeKey: String, extras: CreationExtras): Any = when (typeKey) {\n"
-      )
-      if (hasAndroidDependencies) {
-        if (
-          !providerByReturnType.containsKey(
-            BindingKey("android.content.Context", "katana.ApplicationContext")
-          )
-        ) {
-          writer.write(
-            "        \"android.content.Context|katana.ApplicationContext\" -> extras[KatanaCreationExtras.APPLICATION_CONTEXT] as Any\n"
-          )
+      } ||
+        providerByReturnType.keys.any { key ->
+          key.type == "android.content.Context" || key.type == "android.app.Activity"
         }
-        if (
-          !providerByReturnType.containsKey(
-            BindingKey("android.content.Context", "katana.ActivityContext")
-          )
-        ) {
-          writer.write(
-            "        \"android.content.Context|katana.ActivityContext\" -> extras[KatanaCreationExtras.ACTIVITY_CONTEXT] as Any\n"
-          )
-        }
-        if (!providerByReturnType.containsKey(BindingKey("android.content.Context", null))) {
-          writer.write(
-            "        \"android.content.Context\" -> extras[KatanaCreationExtras.APPLICATION_CONTEXT] as Any\n"
-          )
-        }
-        if (!providerByReturnType.containsKey(BindingKey("android.app.Activity", null))) {
-          writer.write(
-            "        \"android.app.Activity\" -> extras[KatanaCreationExtras.ACTIVITY] as Any\n"
-          )
-        }
-      }
-      providerByReturnType.forEach { (key, value) ->
-        writer.write(
-          "        \"${key.asStorageKey()}\" -> ${value.second.simpleName.asString()}(extras)\n"
-        )
-      }
-      injectedClasses.forEach { injected ->
-        val key =
-          injected.qualifiedName?.asString()?.let { BindingKey(it, null).asStorageKey() }
-            ?: return@forEach
-        writer.write("        \"$key\" -> provide${injected.simpleName.asString()}(extras)\n")
-      }
-      writer.write(
-        "        else -> error(\"Unknown provider key: ${'$'}{typeKey} in subcomponent $className\")\n"
-      )
-      writer.write("    }\n\n")
 
-      writer.write(
-        "    override fun canCreateViewModel(modelClassName: String): Boolean = modelClassName in EXPORTED_VIEWMODEL_KEYS\n\n"
-      )
-      writer.write(
-        "    override fun getFactory(modelClassName: String, extras: CreationExtras): ViewModelProvider.Factory? = when (modelClassName) {\n"
-      )
-      viewModels.forEach { vm ->
-        val key = vm.qualifiedName?.asString() ?: return@forEach
-        val simple = vm.simpleName.asString()
-        writer.write("        \"$key\" -> object : ViewModelProvider.Factory {\n")
-        writer.write("            @Suppress(\"UNCHECKED_CAST\")\n")
-        writer.write(
-          "            override fun <T : ViewModel> create(modelClass: KClass<T>, creationExtras: CreationExtras): T {\n"
-        )
-        writer.write(
-          "                val scopedExtras = androidx.lifecycle.viewmodel.MutableCreationExtras(extras).apply {\n"
-        )
-        writer.write(
-          "                    set(katana.KatanaCreationExtras.COMPONENT, extras[katana.KatanaCreationExtras.COMPONENT] ?: creationExtras[katana.KatanaCreationExtras.COMPONENT] ?: error(\"Missing Katana component in CreationExtras\"))\n"
-        )
-        writer.write(
-          "                    creationExtras[katana.KatanaCreationExtras.NAV_KEY]?.let { set(katana.KatanaCreationExtras.NAV_KEY, it) }\n"
-        )
-        writer.write(
-          "                    creationExtras[katana.KatanaCreationExtras.APPLICATION_CONTEXT]?.let { set(katana.KatanaCreationExtras.APPLICATION_CONTEXT, it) }\n"
-        )
-        writer.write(
-          "                    creationExtras[katana.KatanaCreationExtras.ACTIVITY_CONTEXT]?.let { set(katana.KatanaCreationExtras.ACTIVITY_CONTEXT, it) }\n"
-        )
-        writer.write(
-          "                    creationExtras[katana.KatanaCreationExtras.ACTIVITY]?.let { set(katana.KatanaCreationExtras.ACTIVITY, it) }\n"
-        )
-        writer.write("                }\n")
-        writer.write("                return provide$simple(scopedExtras) as T\n")
-        writer.write("            }\n")
-        writer.write("        }\n")
-      }
-      writer.write("        else -> null\n")
-      writer.write("    }\n\n")
+    val providerKeys =
+      (providerByReturnType.keys.map { it.asStorageKey() } +
+          injectedClasses.mapNotNull {
+            it.qualifiedName?.asString()?.let { type -> BindingKey(type, null).asStorageKey() }
+          })
+        .distinct()
+        .sorted()
+    val singletonProviderKeys =
+      providerByReturnType
+        .filterValues { it.scope == BindingScope.SINGLETON }
+        .keys
+        .map { it.asStorageKey() }
+        .distinct()
+        .sorted()
+    val viewModelKeys = viewModels.mapNotNull { it.qualifiedName?.asString() }.distinct().sorted()
 
-      writer.write(
-        "    override fun registerEntries(scope: EntryProviderScope<NavKey>, component: KatanaComponent) {\n"
-      )
-      screens.forEach { screen ->
-        writer.write("        scope.entry<${screen.navKeySimpleName}> { navKey ->\n")
-        writer.write(
-          "            val viewModel = katanaViewModel(${screen.viewModelSimpleName}::class, component, navKey)\n"
+    val fileSpec =
+      FileSpec.builder(packageName, className)
+        .addType(
+          buildSubcomponentType(
+            className = className,
+            sourceModuleId = sourceModuleId,
+            modules = modules,
+            injectedClasses = injectedClasses,
+            viewModels = viewModels,
+            screens = screens,
+            injectableByFqcn = injectableByFqcn,
+            providerByReturnType = providerByReturnType,
+            hasAndroidDependencies = hasAndroidDependencies,
+            providerKeys = providerKeys,
+            singletonProviderKeys = singletonProviderKeys,
+            viewModelKeys = viewModelKeys,
+          )
         )
-        writer.write("            ${screen.name}(viewModel = viewModel)\n")
-        writer.write("        }\n")
-      }
-      writer.write("    }\n\n")
+        .build()
 
-      writer.write(
-        "    override fun registerNavKeySubclasses(builder: PolymorphicModuleBuilder<NavKey>) {\n"
+    try {
+      fileSpec.writeTo(
+        codeGenerator = codeGenerator,
+        aggregating = false,
+        originatingKSFiles =
+          (modules + injectedClasses + viewModels).mapNotNull { it.containingFile },
       )
-      screens
-        .map { it.navKeySimpleName to it.navKeyQualifiedName }
-        .distinctBy { it.second }
-        .forEach { (simpleName, _) ->
-          writer.write("        builder.subclass($simpleName::class, $simpleName.serializer())\n")
-        }
-      writer.write("    }\n\n")
-
-      writer.write("    companion object {\n")
-      writer.write("        private val EXPORTED_PROVIDER_KEYS: Set<String> = setOf(\n")
-      providerKeys.forEachIndexed { index, key ->
-        writer.write("            \"$key\"")
-        if (index < providerKeys.lastIndex) writer.write(",")
-        writer.write("\n")
-      }
-      writer.write("        )\n")
-      writer.write("\n")
-      writer.write("        private val EXPORTED_VIEWMODEL_KEYS: Set<String> = setOf(\n")
-      viewModelKeys.forEachIndexed { index, key ->
-        writer.write("            \"$key\"")
-        if (index < viewModelKeys.lastIndex) writer.write(",")
-        writer.write("\n")
-      }
-      writer.write("        )\n")
-      writer.write("    }\n")
-      writer.write("}\n")
-      writer.flush()
+    } catch (_: Exception) {
+      return "$packageName.$className"
     }
 
     return "$packageName.$className"
+  }
+
+  private fun buildSubcomponentType(
+    className: String,
+    sourceModuleId: String,
+    modules: List<KSClassDeclaration>,
+    injectedClasses: List<KSClassDeclaration>,
+    viewModels: List<KSClassDeclaration>,
+    screens: List<ScreenInfo>,
+    injectableByFqcn: Map<String, KSClassDeclaration>,
+    providerByReturnType: LinkedHashMap<BindingKey, ProviderEntry>,
+    hasAndroidDependencies: Boolean,
+    providerKeys: List<String>,
+    singletonProviderKeys: List<String>,
+    viewModelKeys: List<String>,
+  ): TypeSpec {
+    val typeBuilder =
+      TypeSpec.classBuilder(className)
+        .addSuperinterface(CodegenPoetSupport.katanaSubcomponent)
+        .addProperty(
+          PropertySpec.builder("sourceModuleId", STRING)
+            .addModifiers(KModifier.OVERRIDE)
+            .initializer("%S", sourceModuleId)
+            .build()
+        )
+
+    modules.forEach { module ->
+      val moduleName = module.simpleName.asString()
+      val varName = moduleName.replaceFirstChar { it.lowercase() }
+      val moduleType = fqcnOrGuess(module.qualifiedName?.asString() ?: moduleName)
+      typeBuilder.addProperty(
+        PropertySpec.builder(varName, moduleType, KModifier.PRIVATE)
+          .initializer(
+            if (module.classKind == ClassKind.OBJECT) {
+              CodeBlock.of("%T", moduleType)
+            } else {
+              CodeBlock.of("%T()", moduleType)
+            }
+          )
+          .build()
+      )
+    }
+
+    modules.forEach { module ->
+      val moduleName = module.simpleName.asString()
+      val varName = moduleName.replaceFirstChar { it.lowercase() }
+
+      module.getDeclaredFunctions().forEach { fn ->
+        if (!fn.getAnnotationsByType("katana.Provides").any()) return@forEach
+
+        val fnName = fn.simpleName.asString()
+        val returnTypeFqcn =
+          fn.returnType?.resolve()?.declaration?.qualifiedName?.asString() ?: return@forEach
+        val returnType = fqcnOrGuess(returnTypeFqcn)
+
+        val args =
+          fn.parameters.map { param ->
+            resolveProviderArgument(
+              param = param,
+              module = module,
+              function = fn,
+              injectableByFqcn = injectableByFqcn,
+              providerByReturnType = providerByReturnType,
+            )
+          }
+
+        val moduleCall =
+          CodeBlock.builder()
+            .add("%N.%N(", varName, fnName)
+            .apply {
+              args.forEachIndexed { index, argument ->
+                if (index > 0) add(", ")
+                add("%L", argument)
+              }
+            }
+            .add(")")
+            .build()
+
+        typeBuilder.addFunction(
+          FunSpec.builder(fnName)
+            .addModifiers(KModifier.PRIVATE)
+            .addParameter("extras", CodegenPoetSupport.creationExtras)
+            .returns(returnType)
+            .addStatement("return %L", moduleCall)
+            .build()
+        )
+      }
+    }
+
+    (injectedClasses + viewModels).forEach { klass ->
+      val fnName = "provide${klass.simpleName.asString()}"
+      val simpleName = klass.simpleName.asString()
+      val classType = fqcnOrGuess(klass.qualifiedName?.asString() ?: simpleName)
+
+      val args =
+        klass.primaryConstructor?.parameters?.map { param ->
+          resolveConstructorArgument(
+            param = param,
+            owner = klass,
+            screens = screens,
+            injectableByFqcn = injectableByFqcn,
+            providerByReturnType = providerByReturnType,
+          )
+        } ?: emptyList()
+
+      val constructorCall =
+        CodeBlock.builder()
+          .add("%T(", classType)
+          .apply {
+            args.forEachIndexed { index, argument ->
+              if (index > 0) add(", ")
+              add("%L", argument)
+            }
+          }
+          .add(")")
+          .build()
+
+      typeBuilder.addFunction(
+        FunSpec.builder(fnName)
+          .addModifiers(KModifier.PRIVATE)
+          .addParameter("extras", CodegenPoetSupport.creationExtras)
+          .returns(classType)
+          .addStatement("return %L", constructorCall)
+          .build()
+      )
+    }
+
+    typeBuilder
+      .addFunction(buildCanProvideFunction())
+      .addFunction(buildIsSingletonFunction())
+      .addFunction(
+        buildProvideFunction(
+          className = className,
+          hasAndroidDependencies = hasAndroidDependencies,
+          providerByReturnType = providerByReturnType,
+          injectedClasses = injectedClasses,
+        )
+      )
+      .addFunction(buildCanCreateViewModelFunction())
+      .addFunction(buildGetFactoryFunction(viewModels))
+      .addFunction(buildRegisterEntriesFunction(screens))
+      .addFunction(buildRegisterNavKeySubclassesFunction(screens))
+      .addType(
+        TypeSpec.companionObjectBuilder()
+          .addProperty(buildStringSetProperty("EXPORTED_PROVIDER_KEYS", providerKeys))
+          .addProperty(buildStringSetProperty("SINGLETON_PROVIDER_KEYS", singletonProviderKeys))
+          .addProperty(buildStringSetProperty("EXPORTED_VIEWMODEL_KEYS", viewModelKeys))
+          .build()
+      )
+
+    return typeBuilder.build()
+  }
+
+  private fun resolveProviderArgument(
+    param: KSValueParameter,
+    module: KSClassDeclaration,
+    function: KSFunctionDeclaration,
+    injectableByFqcn: Map<String, KSClassDeclaration>,
+    providerByReturnType: LinkedHashMap<BindingKey, ProviderEntry>,
+  ): CodeBlock {
+    val resolved = param.type.resolve()
+    val paramFqcn = resolved.declaration.qualifiedName?.asString()
+    val paramSimple = resolved.declaration.simpleName.asString()
+    val paramQualifier = findQualifier(param)
+
+    return when {
+      paramFqcn == "android.content.Context" && paramQualifier == "katana.ApplicationContext" ->
+        CodeBlock.of(
+          "extras[%T.APPLICATION_CONTEXT] as %T",
+          CodegenPoetSupport.katanaCreationExtras,
+          fqcnOrGuess(paramFqcn),
+        )
+
+      paramFqcn == "android.content.Context" && paramQualifier == "katana.ActivityContext" ->
+        CodeBlock.of(
+          "extras[%T.ACTIVITY_CONTEXT] as %T",
+          CodegenPoetSupport.katanaCreationExtras,
+          fqcnOrGuess(paramFqcn),
+        )
+
+      paramFqcn == "android.app.Activity" ->
+        CodeBlock.of(
+          "extras[%T.ACTIVITY] as %T",
+          CodegenPoetSupport.katanaCreationExtras,
+          fqcnOrGuess(paramFqcn),
+        )
+
+      paramFqcn != null &&
+        providerByReturnType.containsKey(BindingKey(paramFqcn, paramQualifier)) -> {
+        val providerFn =
+          providerByReturnType
+            .getValue(BindingKey(paramFqcn, paramQualifier))
+            .function
+            .simpleName
+            .asString()
+        CodeBlock.of("%N(extras)", providerFn)
+      }
+
+      paramFqcn != null && providerByReturnType.containsKey(BindingKey(paramFqcn, null)) -> {
+        val providerFn =
+          providerByReturnType.getValue(BindingKey(paramFqcn, null)).function.simpleName.asString()
+        CodeBlock.of("%N(extras)", providerFn)
+      }
+
+      paramFqcn != null && injectableByFqcn.containsKey(paramFqcn) ->
+        CodeBlock.of("provide%L(extras)", paramSimple)
+
+      paramFqcn != null ->
+        CodeBlock.of(
+          "(extras[%T.COMPONENT] as %T).inject(%T::class)",
+          CodegenPoetSupport.katanaCreationExtras,
+          CodegenPoetSupport.katanaComponent,
+          fqcnOrGuess(paramFqcn),
+        )
+
+      else -> {
+        val message =
+          "[Katana] Unable to resolve @Provides parameter type for '${module.qualifiedName?.asString()}.${function.simpleName.asString()}'."
+        logger.error(message, function)
+        throw KatanaProcessorException(message)
+      }
+    }
+  }
+
+  private fun resolveConstructorArgument(
+    param: KSValueParameter,
+    owner: KSClassDeclaration,
+    screens: List<ScreenInfo>,
+    injectableByFqcn: Map<String, KSClassDeclaration>,
+    providerByReturnType: LinkedHashMap<BindingKey, ProviderEntry>,
+  ): CodeBlock {
+    val resolved = param.type.resolve()
+    val paramFqcn = resolved.declaration.qualifiedName?.asString()
+    val paramSimple = resolved.declaration.simpleName.asString()
+    val paramQualifier = findQualifier(param)
+    val navForVm = screens.find { it.viewModelQualifiedName == owner.qualifiedName?.asString() }
+
+    return when {
+      navForVm != null && paramFqcn == navForVm.navKeyQualifiedName ->
+        CodeBlock.of(
+          "extras[%T.NAV_KEY] as %T",
+          CodegenPoetSupport.katanaCreationExtras,
+          fqcnOrGuess(paramFqcn),
+        )
+
+      paramFqcn != null &&
+        providerByReturnType.containsKey(BindingKey(paramFqcn, paramQualifier)) -> {
+        val providerFn =
+          providerByReturnType
+            .getValue(BindingKey(paramFqcn, paramQualifier))
+            .function
+            .simpleName
+            .asString()
+        CodeBlock.of("%N(extras)", providerFn)
+      }
+
+      paramFqcn != null && providerByReturnType.containsKey(BindingKey(paramFqcn, null)) -> {
+        val providerFn =
+          providerByReturnType.getValue(BindingKey(paramFqcn, null)).function.simpleName.asString()
+        CodeBlock.of("%N(extras)", providerFn)
+      }
+
+      paramFqcn != null && injectableByFqcn.containsKey(paramFqcn) ->
+        CodeBlock.of("provide%L(extras)", paramSimple)
+
+      paramFqcn != null ->
+        CodeBlock.of(
+          "(extras[%T.COMPONENT] as %T).inject(%T::class)",
+          CodegenPoetSupport.katanaCreationExtras,
+          CodegenPoetSupport.katanaComponent,
+          fqcnOrGuess(paramFqcn),
+        )
+
+      else -> {
+        val message =
+          "[Katana] Unable to resolve constructor parameter type for '${owner.qualifiedName?.asString()}' parameter '${param.name?.asString()}'."
+        logger.error(message, owner)
+        throw KatanaProcessorException(message)
+      }
+    }
+  }
+
+  private fun buildCanProvideFunction(): FunSpec =
+    FunSpec.builder("canProvide")
+      .addModifiers(KModifier.OVERRIDE)
+      .addParameter("typeKey", STRING)
+      .returns(Boolean::class)
+      .addStatement("return typeKey in EXPORTED_PROVIDER_KEYS")
+      .build()
+
+  private fun buildIsSingletonFunction(): FunSpec =
+    FunSpec.builder("isSingleton")
+      .addModifiers(KModifier.OVERRIDE)
+      .addParameter("typeKey", STRING)
+      .returns(Boolean::class)
+      .addStatement("return typeKey in SINGLETON_PROVIDER_KEYS")
+      .build()
+
+  private fun buildProvideFunction(
+    className: String,
+    hasAndroidDependencies: Boolean,
+    providerByReturnType: LinkedHashMap<BindingKey, ProviderEntry>,
+    injectedClasses: List<KSClassDeclaration>,
+  ): FunSpec {
+    val builder =
+      FunSpec.builder("provide")
+        .addModifiers(KModifier.OVERRIDE)
+        .addParameter("typeKey", STRING)
+        .addParameter("extras", CodegenPoetSupport.creationExtras)
+        .returns(ANY)
+        .beginControlFlow("return when (typeKey)")
+
+    if (hasAndroidDependencies) {
+      if (
+        !providerByReturnType.containsKey(
+          BindingKey("android.content.Context", "katana.ApplicationContext")
+        )
+      ) {
+        builder.addStatement(
+          "%S -> extras[%T.APPLICATION_CONTEXT] as %T",
+          "android.content.Context|katana.ApplicationContext",
+          CodegenPoetSupport.katanaCreationExtras,
+          ANY,
+        )
+      }
+      if (
+        !providerByReturnType.containsKey(
+          BindingKey("android.content.Context", "katana.ActivityContext")
+        )
+      ) {
+        builder.addStatement(
+          "%S -> extras[%T.ACTIVITY_CONTEXT] as %T",
+          "android.content.Context|katana.ActivityContext",
+          CodegenPoetSupport.katanaCreationExtras,
+          ANY,
+        )
+      }
+      if (!providerByReturnType.containsKey(BindingKey("android.content.Context", null))) {
+        builder.addStatement(
+          "%S -> extras[%T.APPLICATION_CONTEXT] as %T",
+          "android.content.Context",
+          CodegenPoetSupport.katanaCreationExtras,
+          ANY,
+        )
+      }
+      if (!providerByReturnType.containsKey(BindingKey("android.app.Activity", null))) {
+        builder.addStatement(
+          "%S -> extras[%T.ACTIVITY] as %T",
+          "android.app.Activity",
+          CodegenPoetSupport.katanaCreationExtras,
+          ANY,
+        )
+      }
+    }
+
+    providerByReturnType.forEach { (key, value) ->
+      builder.addStatement(
+        "%S -> %N(extras)",
+        key.asStorageKey(),
+        value.function.simpleName.asString(),
+      )
+    }
+
+    injectedClasses.forEach { injected ->
+      val key =
+        injected.qualifiedName?.asString()?.let { BindingKey(it, null).asStorageKey() }
+          ?: return@forEach
+      builder.addStatement("%S -> provide%L(extras)", key, injected.simpleName.asString())
+    }
+
+    builder.addStatement(
+      "else -> error(%S + typeKey + %S)",
+      "Unknown provider key: ",
+      " in subcomponent $className",
+    )
+
+    return builder.endControlFlow().build()
+  }
+
+  private fun buildCanCreateViewModelFunction(): FunSpec =
+    FunSpec.builder("canCreateViewModel")
+      .addModifiers(KModifier.OVERRIDE)
+      .addParameter("modelClassName", STRING)
+      .returns(Boolean::class)
+      .addStatement("return modelClassName in EXPORTED_VIEWMODEL_KEYS")
+      .build()
+
+  private fun buildGetFactoryFunction(viewModels: List<KSClassDeclaration>): FunSpec {
+    val factoryType = CodegenPoetSupport.viewModelProvider.nestedClass("Factory")
+    val kClassType = ClassName("kotlin.reflect", "KClass")
+
+    val builder =
+      FunSpec.builder("getFactory")
+        .addModifiers(KModifier.OVERRIDE)
+        .addParameter("modelClassName", STRING)
+        .addParameter("extras", CodegenPoetSupport.creationExtras)
+        .returns(factoryType.copy(nullable = true))
+        .beginControlFlow("return when (modelClassName)")
+
+    viewModels.forEach { vm ->
+      val key = vm.qualifiedName?.asString() ?: return@forEach
+      val simple = vm.simpleName.asString()
+
+      builder.addCode("%S -> object : %T {\n", key, factoryType)
+      builder.addCode("  @Suppress(\"UNCHECKED_CAST\")\n")
+      builder.addCode(
+        "  override fun <T : %T> create(modelClass: %T<T>, creationExtras: %T): T {\n",
+        CodegenPoetSupport.viewModel,
+        kClassType,
+        CodegenPoetSupport.creationExtras,
+      )
+      builder.addCode(
+        "    val scopedExtras = %T(extras).apply {\n",
+        CodegenPoetSupport.mutableCreationExtras,
+      )
+      builder.addCode(
+        "      set(%T.COMPONENT, extras[%T.COMPONENT] ?: creationExtras[%T.COMPONENT] ?: error(%S))\n",
+        CodegenPoetSupport.katanaCreationExtras,
+        CodegenPoetSupport.katanaCreationExtras,
+        CodegenPoetSupport.katanaCreationExtras,
+        "Missing Katana component in CreationExtras",
+      )
+      builder.addCode(
+        "      creationExtras[%T.NAV_KEY]?.let { set(%T.NAV_KEY, it) }\n",
+        CodegenPoetSupport.katanaCreationExtras,
+        CodegenPoetSupport.katanaCreationExtras,
+      )
+      builder.addCode(
+        "      creationExtras[%T.APPLICATION_CONTEXT]?.let { set(%T.APPLICATION_CONTEXT, it) }\n",
+        CodegenPoetSupport.katanaCreationExtras,
+        CodegenPoetSupport.katanaCreationExtras,
+      )
+      builder.addCode(
+        "      creationExtras[%T.ACTIVITY_CONTEXT]?.let { set(%T.ACTIVITY_CONTEXT, it) }\n",
+        CodegenPoetSupport.katanaCreationExtras,
+        CodegenPoetSupport.katanaCreationExtras,
+      )
+      builder.addCode(
+        "      creationExtras[%T.ACTIVITY]?.let { set(%T.ACTIVITY, it) }\n",
+        CodegenPoetSupport.katanaCreationExtras,
+        CodegenPoetSupport.katanaCreationExtras,
+      )
+      builder.addCode("    }\n")
+      builder.addCode("    return provide%L(scopedExtras) as T\n", simple)
+      builder.addCode("  }\n")
+      builder.addCode("}\n")
+    }
+
+    builder.addStatement("else -> null")
+    return builder.endControlFlow().build()
+  }
+
+  private fun buildRegisterEntriesFunction(screens: List<ScreenInfo>): FunSpec {
+    val entryScopeType =
+      CodegenPoetSupport.entryProviderScope.parameterizedBy(CodegenPoetSupport.navKey)
+    val katanaViewModelMember = MemberName("katana", "katanaViewModel")
+
+    val builder =
+      FunSpec.builder("registerEntries")
+        .addModifiers(KModifier.OVERRIDE)
+        .addParameter("scope", entryScopeType)
+        .addParameter("component", CodegenPoetSupport.katanaComponent)
+
+    screens.forEach { screen ->
+      val navKeyType = fqcnOrGuess(screen.navKeyQualifiedName)
+      val viewModelType = fqcnOrGuess(screen.viewModelQualifiedName)
+      val screenMember = MemberName(screen.packageName, screen.name)
+
+      builder.beginControlFlow("scope.entry<%T> { navKey ->", navKeyType)
+      builder.addStatement(
+        "val viewModel = %M(%T::class, component, navKey)",
+        katanaViewModelMember,
+        viewModelType,
+      )
+      builder.addStatement("%M(viewModel = viewModel)", screenMember)
+      builder.endControlFlow()
+    }
+
+    return builder.build()
+  }
+
+  private fun buildRegisterNavKeySubclassesFunction(screens: List<ScreenInfo>): FunSpec {
+    val builderType =
+      CodegenPoetSupport.polymorphicModuleBuilder.parameterizedBy(CodegenPoetSupport.navKey)
+
+    val builder =
+      FunSpec.builder("registerNavKeySubclasses")
+        .addModifiers(KModifier.OVERRIDE)
+        .addParameter(ParameterSpec.builder("builder", builderType).build())
+
+    screens
+      .map { it.navKeySimpleName to it.navKeyQualifiedName }
+      .distinctBy { it.second }
+      .forEach { (_, qualifiedName) ->
+        val navKeyType = fqcnOrGuess(qualifiedName)
+        builder.addStatement("builder.subclass(%T::class, %T.serializer())", navKeyType, navKeyType)
+      }
+
+    return builder.build()
+  }
+
+  private fun buildStringSetProperty(name: String, values: List<String>): PropertySpec {
+    val setOfString = ClassName("kotlin.collections", "Set").parameterizedBy(STRING)
+    val initializer =
+      if (values.isEmpty()) {
+        CodeBlock.of("emptySet()")
+      } else {
+        CodeBlock.builder()
+          .add("setOf(\n")
+          .apply {
+            values.forEachIndexed { index, value ->
+              add("  %S", value)
+              if (index < values.lastIndex) add(",")
+              add("\n")
+            }
+          }
+          .add(")")
+          .build()
+      }
+
+    return PropertySpec.builder(name, setOfString, KModifier.PRIVATE)
+      .initializer(initializer)
+      .build()
   }
 }

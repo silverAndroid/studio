@@ -10,8 +10,17 @@ data class ScreenInfo(
   val isFunction: Boolean,
 )
 
+enum class BindingScope {
+  SCREEN,
+  SINGLETON,
+}
+
 data class BindingKey(val type: String, val qualifier: String?) {
   fun asStorageKey(): String = if (qualifier.isNullOrBlank()) type else "$type|$qualifier"
+}
+
+data class BindingEntry(val key: BindingKey, val scope: BindingScope) {
+  fun asStorageKey(): String = key.asStorageKey()
 }
 
 data class SubcomponentDescriptor(
@@ -19,8 +28,24 @@ data class SubcomponentDescriptor(
   val sourceMetadata: String,
   val subcomponentQualifiedName: String,
   val exportedProviderKeys: List<String>,
+  val singletonProviderKeys: List<String>,
   val exportedViewModelKeys: List<String>,
   val screens: List<ScreenInfo>,
 )
 
 data class AggregatedMetadata(val subcomponents: List<SubcomponentDescriptor>)
+
+data class KatanaAppParameter(
+  val name: String,
+  val type: String,
+  val hasDefault: Boolean,
+  val isContentLambda: Boolean,
+)
+
+data class KatanaAppModel(val parameters: List<KatanaAppParameter>) {
+  val contentParameter: KatanaAppParameter?
+    get() = parameters.firstOrNull { it.isContentLambda }
+
+  val forwardedParameters: List<KatanaAppParameter>
+    get() = parameters.filterNot { it.isContentLambda }
+}

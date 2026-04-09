@@ -15,6 +15,8 @@ interface KatanaSubcomponent {
 
   fun canProvide(typeKey: String): Boolean
 
+  fun isSingleton(typeKey: String): Boolean
+
   fun provide(typeKey: String, extras: CreationExtras): Any
 
   fun canCreateViewModel(modelClassName: String): Boolean

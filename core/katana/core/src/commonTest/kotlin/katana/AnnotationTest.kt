@@ -6,6 +6,7 @@ import kotlin.test.assertTrue
 
 @KatanaApp @Composable fun TestApp() {}
 
+@Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 class TestModule {

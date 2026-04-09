@@ -4,15 +4,44 @@ import com.google.devtools.ksp.getDeclaredFunctions
 import com.google.devtools.ksp.processing.KSPLogger
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import katana.processor.KatanaProcessorException
+import katana.processor.model.BindingEntry
 import katana.processor.model.BindingKey
+import katana.processor.model.BindingScope
 import katana.processor.model.ScreenInfo
 import katana.processor.util.findQualifier
 import katana.processor.util.getAnnotationsByType
 
 class GraphValidator(private val logger: KSPLogger) {
-  fun getProvidedTypes(modules: List<KSClassDeclaration>): Set<String> {
-    val keys = linkedSetOf<String>()
+  fun getProvidedBindings(modules: List<KSClassDeclaration>): Set<BindingEntry> {
+    val entries = linkedSetOf<BindingEntry>()
     modules.forEach { module ->
+      val installInAnnotations = module.getAnnotationsByType("katana.InstallIn").toList()
+      val hasSingleton = module.getAnnotationsByType("katana.Singleton").any()
+      val installInTargetDecl =
+        installInAnnotations
+          .firstOrNull()
+          ?.arguments
+          ?.firstOrNull { it.name?.asString() == "value" }
+          ?.value
+          ?.let { value ->
+            when (value) {
+              is com.google.devtools.ksp.symbol.KSType ->
+                value.declaration.qualifiedName?.asString()
+
+              else -> value.toString()
+            }
+          }
+      val isInstallInSingleton = installInTargetDecl == "katana.SingletonComponent"
+      val moduleScope =
+        if (isInstallInSingleton || hasSingleton) BindingScope.SINGLETON else BindingScope.SCREEN
+
+      if (hasSingleton && installInAnnotations.isNotEmpty() && !isInstallInSingleton) {
+        val message =
+          "[Katana] @Singleton module '${module.qualifiedName?.asString()}' must be installed in SingletonComponent when @InstallIn is present."
+        logger.error(message, module)
+        throw KatanaProcessorException(message)
+      }
+
       module.getDeclaredFunctions().forEach { function ->
         if (function.getAnnotationsByType("katana.Provides").any()) {
           val resolved = function.returnType?.resolve()
@@ -23,11 +52,26 @@ class GraphValidator(private val logger: KSPLogger) {
             logger.error(message, function)
             throw KatanaProcessorException(message)
           }
-          keys.add(BindingKey(returnType, findQualifier(function)).asStorageKey())
+
+          val functionHasSingleton = function.getAnnotationsByType("katana.Singleton").any()
+          val functionScope = if (functionHasSingleton) BindingScope.SINGLETON else moduleScope
+          if (functionHasSingleton && installInAnnotations.isNotEmpty() && !isInstallInSingleton) {
+            val message =
+              "[Katana] @Singleton @Provides '${module.qualifiedName?.asString()}.${function.simpleName.asString()}' cannot be installed in non-singleton component '${installInTargetDecl ?: "unknown"}'."
+            logger.error(message, function)
+            throw KatanaProcessorException(message)
+          }
+
+          entries.add(
+            BindingEntry(
+              key = BindingKey(returnType, findQualifier(function)),
+              scope = functionScope,
+            )
+          )
         }
       }
     }
-    return keys
+    return entries
   }
 
   fun validateGraph(

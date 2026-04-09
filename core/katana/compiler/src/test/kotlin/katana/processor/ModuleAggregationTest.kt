@@ -28,6 +28,7 @@ class ModuleAggregationTest {
           @Composable
           fun Provide(content: @Composable () -> Unit) { content() }
       }
+      interface SingletonComponent : KatanaComponent
       interface ViewModelFactoryProvider {
           fun <T : androidx.lifecycle.ViewModel> getFactory(modelClass: KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): androidx.lifecycle.ViewModelProvider.Factory
       }
@@ -109,6 +110,10 @@ class ModuleAggregationTest {
     // Verify metadata contains exported provider keys from local descriptors
     assertTrue(content.contains("katana.lib.LibService"), "Metadata missing LibService")
     assertTrue(content.contains("kotlin.String"), "Metadata missing String provider key")
+    assertTrue(
+      content.contains("\"singletonProviderKeys\":"),
+      "Metadata missing singletonProviderKeys",
+    )
   }
 
   @Test
@@ -177,8 +182,8 @@ class ModuleAggregationTest {
 
     // Verify it aggregated library descriptor as a generated subcomponent import/instance
     assertTrue(
-      content.contains("import katana.generated.KatanaSubcomponent_"),
-      "App component missing aggregated subcomponent import",
+      content.contains("KatanaSubcomponent_"),
+      "App component missing aggregated subcomponent reference",
     )
     assertTrue(
       content.contains("internal val subcomponents: List<KatanaSubcomponent> = listOf("),
@@ -410,9 +415,9 @@ class ModuleAggregationTest {
     assertTrue(generatedFile != null, "Feature subcomponent was not generated")
     val content = generatedFile.readText()
     assertTrue(
-      content.contains(
-        "(extras[KatanaCreationExtras.COMPONENT] as KatanaComponent).inject(io.github.jan.supabase.SupabaseClient::class)"
-      ),
+      content.contains("extras[KatanaCreationExtras.COMPONENT]") &&
+        content.contains(".inject(") &&
+        content.contains("SupabaseClient::class"),
       "Expected generated cross-module fallback injection for SupabaseClient. Content:\n$content",
     )
   }
@@ -536,6 +541,108 @@ class ModuleAggregationTest {
     assertTrue(
       !content.contains("entry.logger = provide(\"katana.app.Logger\", extras) as Logger"),
       "Expected android entrypoint member assignment generation to be removed",
+    )
+  }
+
+  @Test
+  fun `test singleton mapping and scope conflicts`() {
+    val singletonSource =
+      SourceFile.kotlin(
+        "SingletonCode.kt",
+        """
+        package katana.singleton
+        import katana.*
+
+        @Singleton
+        @Module
+        object SingletonModule {
+          @Provides
+          fun provideGlobalString(): String = "global"
+        }
+
+        @Module
+        object ScreenModule {
+          @Provides
+          fun provideScreenInt(): Int = 7
+        }
+
+        @KatanaApp
+        @androidx.compose.runtime.Composable
+        fun MyApp() {}
+        """
+          .trimIndent(),
+      )
+
+    val singletonCompilation =
+      KotlinCompilation().apply {
+        sources = listOf(singletonSource, hiltFakes, composeFakes)
+        inheritClassPath = true
+        jvmTarget = "11"
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val singletonResult = singletonCompilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, singletonResult.exitCode, singletonResult.messages)
+
+    val generated =
+      singletonCompilation.kspSourcesDir.walkTopDown().find { it.name == "KatanaComponent.kt" }
+    assertTrue(generated != null, "KatanaComponent.kt was not generated for singleton test")
+    val generatedContent = generated.readText()
+    assertTrue(
+      generatedContent.contains("singletonInstances") && generatedContent.contains("mutableMapOf"),
+      "Root component should generate singleton instance map",
+    )
+    assertTrue(
+      generatedContent.contains("private val singletonProviderKeys: Set<String> = setOf("),
+      "Root component should generate singleton provider key mapping",
+    )
+    assertTrue(
+      generatedContent.contains("\"kotlin.String\""),
+      "Root singleton keys should include singleton binding key",
+    )
+
+    val conflictSource =
+      SourceFile.kotlin(
+        "ConflictCode.kt",
+        """
+        package katana.conflict
+        import katana.*
+
+        @Singleton
+        @Module
+        @InstallIn(Any::class)
+        object BadModule {
+          @Provides
+          fun provideBad(): String = "bad"
+        }
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val conflictCompilation =
+      KotlinCompilation().apply {
+        sources = listOf(conflictSource, hiltFakes, composeFakes)
+        inheritClassPath = true
+        jvmTarget = "11"
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val conflictResult = conflictCompilation.compile()
+    assertTrue(
+      conflictResult.exitCode != KotlinCompilation.ExitCode.OK,
+      "Expected scope conflict compilation failure",
+    )
+    assertTrue(
+      outputStream.toString().contains("must be installed in SingletonComponent"),
+      "Expected singleton conflict error message. Actual: $outputStream",
     )
   }
 

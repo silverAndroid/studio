@@ -10,11 +10,17 @@ import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.KSType
+import com.google.devtools.ksp.symbol.Nullability
+import com.google.devtools.ksp.symbol.Variance
 import com.google.devtools.ksp.validate
 import katana.processor.codegen.FeatureSubcomponentGenerator
 import katana.processor.codegen.RootComponentGenerator
 import katana.processor.metadata.MetadataSupport
 import katana.processor.model.BindingKey
+import katana.processor.model.BindingScope
+import katana.processor.model.KatanaAppModel
+import katana.processor.model.KatanaAppParameter
 import katana.processor.model.SubcomponentDescriptor
 import katana.processor.symbols.ScreenCollector
 import katana.processor.validation.GraphValidator
@@ -65,7 +71,10 @@ class KatanaProcessor(
     val sourceModuleId = inferSourceModuleId(resolver)
     val localScreens = screenCollector.validateAndCollectScreens(screens, viewModels)
 
-    val localProviderKeys = graphValidator.getProvidedTypes(modules)
+    val localBindings = graphValidator.getProvidedBindings(modules)
+    val localProviderKeys = localBindings.map { it.asStorageKey() }.toSet()
+    val localSingletonProviderKeys =
+      localBindings.filter { it.scope == BindingScope.SINGLETON }.map { it.asStorageKey() }.toSet()
     val externalProviderKeys =
       metadataSupport
         .getAggregatedMetadata(resolver) { warning -> logger.warn(warning) }
@@ -124,6 +133,7 @@ class KatanaProcessor(
                 })
               .distinct()
               .sorted(),
+          singletonProviderKeys = localSingletonProviderKeys.distinct().sorted(),
           exportedViewModelKeys =
             viewModels.mapNotNull { it.qualifiedName?.asString() }.distinct().sorted(),
           screens = localScreens,
@@ -300,31 +310,73 @@ class KatanaProcessor(
     return BindingKey(type = type, qualifier = qualifier)
   }
 
-  private fun resolveKatanaAppSignature(
-    appFunction: KSFunctionDeclaration
-  ): RootComponentGenerator.KatanaAppSignature {
-    val parameters = appFunction.parameters
-    if (parameters.isEmpty()) {
-      return RootComponentGenerator.KatanaAppSignature.NO_ARGS
-    }
+  private fun resolveKatanaAppSignature(appFunction: KSFunctionDeclaration): KatanaAppModel {
+    val parameterModels =
+      appFunction.parameters.map { parameter ->
+        val name =
+          parameter.name?.asString()
+            ?: run {
+              val message =
+                "@KatanaApp function '${appFunction.qualifiedName?.asString()}' cannot use unnamed parameters."
+              logger.error(message, appFunction)
+              throw KatanaProcessorException(message)
+            }
 
-    val firstParam = parameters.singleOrNull()
-    if (firstParam != null && firstParam.name?.asString() == "content") {
-      val type = firstParam.type.resolve()
-      val declarationQualifiedName = type.declaration.qualifiedName?.asString()
-      if (declarationQualifiedName == "kotlin.Function0") {
+        val type = parameter.type.resolve()
+        val declarationQualifiedName = type.declaration.qualifiedName?.asString()
         val returnTypeQualifiedName =
           type.arguments.firstOrNull()?.type?.resolve()?.declaration?.qualifiedName?.asString()
-        if (returnTypeQualifiedName == "kotlin.Unit") {
-          return RootComponentGenerator.KatanaAppSignature.CONTENT_LAMBDA
-        }
-      }
-    }
+        val isContentLambda =
+          name == "content" &&
+            declarationQualifiedName == "kotlin.Function0" &&
+            returnTypeQualifiedName == "kotlin.Unit"
 
-    val message =
-      "@KatanaApp function '${appFunction.qualifiedName?.asString()}' must have either no parameters or exactly one parameter named 'content' with type '@Composable () -> Unit'."
-    logger.error(message, appFunction)
-    throw KatanaProcessorException(message)
+        KatanaAppParameter(
+          name = name,
+          type = renderType(type),
+          hasDefault = parameter.hasDefault,
+          isContentLambda = isContentLambda,
+        )
+      }
+
+    parameterModels
+      .filter { !it.isContentLambda }
+      .firstOrNull { !it.hasDefault }
+      ?.let { invalidParam ->
+        val message =
+          "@KatanaApp function '${appFunction.qualifiedName?.asString()}' has unsupported parameter '${invalidParam.name}'. Non-'content' parameters must declare default values."
+        logger.error(message, appFunction)
+        throw KatanaProcessorException(message)
+      }
+
+    return KatanaAppModel(parameterModels)
+  }
+
+  private fun renderType(type: KSType): String {
+    val declarationName =
+      type.declaration.qualifiedName?.asString() ?: type.declaration.simpleName.asString()
+    val renderedArguments =
+      type.arguments
+        .map { argument ->
+          val renderedType = argument.type?.resolve()?.let { renderType(it) }
+          when {
+            argument.variance == Variance.STAR -> "*"
+            renderedType == null -> "*"
+            argument.variance == Variance.CONTRAVARIANT -> "in $renderedType"
+            argument.variance == Variance.COVARIANT -> "out $renderedType"
+            else -> renderedType
+          }
+        }
+        .joinToString(", ")
+
+    val baseType =
+      if (renderedArguments.isBlank()) {
+        declarationName
+      } else {
+        "$declarationName<$renderedArguments>"
+      }
+
+    return if (type.nullability == Nullability.NULLABLE) "$baseType?" else baseType
   }
 }
 

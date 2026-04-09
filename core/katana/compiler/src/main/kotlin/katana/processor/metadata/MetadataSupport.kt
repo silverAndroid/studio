@@ -9,12 +9,20 @@ import java.io.OutputStream
 import katana.processor.model.AggregatedMetadata
 import katana.processor.model.ScreenInfo
 import katana.processor.model.SubcomponentDescriptor
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 class MetadataSupport(
   private val codeGenerator: CodeGenerator,
   private val logger: KSPLogger,
   private val options: Map<String, String>,
 ) {
+  private val json = Json {
+    ignoreUnknownKeys = true
+    prettyPrint = true
+    encodeDefaults = true
+  }
+
   fun getAggregatedMetadata(
     resolver: Resolver,
     onAggregationError: (String) -> Unit,
@@ -59,29 +67,15 @@ class MetadataSupport(
     resources.forEach { url ->
       val source = url.toString()
       val content = url.readText()
-      val itemRegex =
-        Regex(
-          "\\{\\s*\"sourceModuleId\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"sourceMetadata\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"subcomponentQualifiedName\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"exportedProviderKeys\"\\s*:\\s*\\[(.*?)]\\s*,\\s*\"exportedViewModelKeys\"\\s*:\\s*\\[(.*?)]\\s*,\\s*\"screens\"\\s*:\\s*\\[(.*?)]\\s*,\\s*\"capabilities\"\\s*:\\s*\\{.*?}\\s*\\}",
-          RegexOption.DOT_MATCHES_ALL,
-        )
+      val decoded =
+        runCatching { json.decodeFromString(MetadataDocument.serializer(), content) }
+          .getOrElse {
+            logger.warn("[Katana] Failed to parse metadata from '$source': ${it.message}")
+            return@forEach
+          }
 
-      itemRegex.findAll(content).forEach { match ->
-        val sourceModuleId = match.groupValues[1]
-        val sourceMetadata = match.groupValues[2].ifBlank { source }
-        val subcomponent = match.groupValues[3]
-        val providerKeys = parseQuotedArray(match.groupValues[4])
-        val viewModelKeys = parseQuotedArray(match.groupValues[5])
-        val screens = parseScreens(match.groupValues[6])
-
-        val descriptor =
-          SubcomponentDescriptor(
-            sourceModuleId = sourceModuleId,
-            sourceMetadata = sourceMetadata,
-            subcomponentQualifiedName = subcomponent,
-            exportedProviderKeys = providerKeys,
-            exportedViewModelKeys = viewModelKeys,
-            screens = screens,
-          )
+      decoded.subcomponents.forEach { item ->
+        val descriptor = item.toDomain(source)
 
         val existing =
           descriptors.find { it.subcomponentQualifiedName == descriptor.subcomponentQualifiedName }
@@ -111,71 +105,16 @@ class MetadataSupport(
         return
       }
 
+    val document =
+      MetadataDocument(
+        schemaVersion = 3,
+        subcomponents = listOf(MetadataSubcomponent.fromDomain(descriptor)),
+      )
+
     file.use { outputStream ->
-      val writer = outputStream.bufferedWriter()
-      writer.write("{\n")
-      writer.write("  \"schemaVersion\": 2,\n")
-      writer.write("  \"subcomponents\": [\n")
-      writer.write("    {\n")
-      writer.write("      \"sourceModuleId\": \"${descriptor.sourceModuleId}\",\n")
-      writer.write("      \"sourceMetadata\": \"${descriptor.sourceMetadata}\",\n")
-      writer.write(
-        "      \"subcomponentQualifiedName\": \"${descriptor.subcomponentQualifiedName}\",\n"
-      )
-
-      writer.write("      \"exportedProviderKeys\": [\n")
-      descriptor.exportedProviderKeys.forEachIndexed { index, key ->
-        writer.write("        \"$key\"")
-        if (index < descriptor.exportedProviderKeys.lastIndex) writer.write(",")
-        writer.write("\n")
+      outputStream.bufferedWriter().use { writer ->
+        writer.write(json.encodeToString(MetadataDocument.serializer(), document))
       }
-      writer.write("      ],\n")
-
-      writer.write("      \"exportedViewModelKeys\": [\n")
-      descriptor.exportedViewModelKeys.forEachIndexed { index, key ->
-        writer.write("        \"$key\"")
-        if (index < descriptor.exportedViewModelKeys.lastIndex) writer.write(",")
-        writer.write("\n")
-      }
-      writer.write("      ],\n")
-
-      writer.write("      \"screens\": [\n")
-      descriptor.screens.forEachIndexed { index, screen ->
-        writer.write("        {\n")
-        writer.write("          \"name\": \"${screen.name}\",\n")
-        writer.write("          \"packageName\": \"${screen.packageName}\",\n")
-        writer.write("          \"navKeyQualifiedName\": \"${screen.navKeyQualifiedName}\",\n")
-        writer.write("          \"navKeySimpleName\": \"${screen.navKeySimpleName}\",\n")
-        writer.write(
-          "          \"viewModelQualifiedName\": \"${screen.viewModelQualifiedName}\",\n"
-        )
-        writer.write("          \"viewModelSimpleName\": \"${screen.viewModelSimpleName}\",\n")
-        writer.write("          \"isFunction\": ${screen.isFunction}\n")
-        writer.write("        }")
-        if (index < descriptor.screens.lastIndex) writer.write(",")
-        writer.write("\n")
-      }
-      writer.write("      ],\n")
-
-      writer.write("      \"capabilities\": {\n")
-      writer.write(
-        "        \"providers\": [${descriptor.exportedProviderKeys.joinToString(",") { "\"$it\"" }}],\n"
-      )
-      writer.write(
-        "        \"viewModels\": [${descriptor.exportedViewModelKeys.joinToString(",") { "\"$it\"" }}],\n"
-      )
-      writer.write(
-        "        \"screens\": [${descriptor.screens.joinToString(",") { "\"${it.packageName}.${it.name}\"" }}],\n"
-      )
-      writer.write(
-        "        \"navKeys\": [${descriptor.screens.map { it.navKeyQualifiedName }.distinct().joinToString(",") { "\"$it\"" }}]\n"
-      )
-      writer.write("      }\n")
-
-      writer.write("    }\n")
-      writer.write("  ]\n")
-      writer.write("}\n")
-      writer.flush()
     }
   }
 
@@ -191,8 +130,8 @@ class MetadataSupport(
         var cursor: File? = moduleDir
         repeat(5) {
           if (cursor != null) {
-            roots += cursor!!
-            cursor = cursor?.parentFile
+            roots += cursor
+            cursor = cursor.parentFile
           }
         }
       }
@@ -241,32 +180,98 @@ class MetadataSupport(
       .map { it.filePath }
       .firstOrNull { path -> path.contains("/src/") && !path.contains("/build/") }
       ?: resolver.getAllFiles().firstOrNull()?.filePath
+}
 
-  private fun parseQuotedArray(raw: String): List<String> {
-    if (raw.isBlank()) return emptyList()
-    return raw.split(',').map { it.trim().removeSurrounding("\"") }.filter { it.isNotBlank() }
-  }
+@Serializable
+private data class MetadataDocument(
+  val schemaVersion: Int,
+  val subcomponents: List<MetadataSubcomponent>,
+)
 
-  private fun parseScreens(raw: String): List<ScreenInfo> {
-    if (raw.isBlank()) return emptyList()
-    val regex =
-      Regex(
-        "\\{\\s*\"name\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"packageName\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"navKeyQualifiedName\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"navKeySimpleName\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"viewModelQualifiedName\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"viewModelSimpleName\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"isFunction\"\\s*:\\s*(true|false)\\s*\\}",
-        RegexOption.DOT_MATCHES_ALL,
+@Serializable
+private data class MetadataSubcomponent(
+  val sourceModuleId: String,
+  val sourceMetadata: String,
+  val subcomponentQualifiedName: String,
+  val exportedProviderKeys: List<String> = emptyList(),
+  val singletonProviderKeys: List<String> = emptyList(),
+  val exportedViewModelKeys: List<String> = emptyList(),
+  val screens: List<MetadataScreen> = emptyList(),
+  val capabilities: MetadataCapabilities? = null,
+) {
+  fun toDomain(source: String): SubcomponentDescriptor =
+    SubcomponentDescriptor(
+      sourceModuleId = sourceModuleId,
+      sourceMetadata = sourceMetadata.ifBlank { source },
+      subcomponentQualifiedName = subcomponentQualifiedName,
+      exportedProviderKeys = exportedProviderKeys,
+      singletonProviderKeys = singletonProviderKeys,
+      exportedViewModelKeys = exportedViewModelKeys,
+      screens = screens.map { it.toDomain() },
+    )
+
+  companion object {
+    fun fromDomain(descriptor: SubcomponentDescriptor): MetadataSubcomponent =
+      MetadataSubcomponent(
+        sourceModuleId = descriptor.sourceModuleId,
+        sourceMetadata = descriptor.sourceMetadata,
+        subcomponentQualifiedName = descriptor.subcomponentQualifiedName,
+        exportedProviderKeys = descriptor.exportedProviderKeys,
+        singletonProviderKeys = descriptor.singletonProviderKeys,
+        exportedViewModelKeys = descriptor.exportedViewModelKeys,
+        screens = descriptor.screens.map(MetadataScreen::fromDomain),
+        capabilities =
+          MetadataCapabilities(
+            providers = descriptor.exportedProviderKeys,
+            singletonProviders = descriptor.singletonProviderKeys,
+            viewModels = descriptor.exportedViewModelKeys,
+            screens = descriptor.screens.map { "${it.packageName}.${it.name}" },
+            navKeys = descriptor.screens.map { it.navKeyQualifiedName }.distinct(),
+          ),
       )
-    return regex
-      .findAll(raw)
-      .map { match ->
-        ScreenInfo(
-          name = match.groupValues[1],
-          packageName = match.groupValues[2],
-          navKeyQualifiedName = match.groupValues[3],
-          navKeySimpleName = match.groupValues[4],
-          viewModelQualifiedName = match.groupValues[5],
-          viewModelSimpleName = match.groupValues[6],
-          isFunction = match.groupValues[7].toBoolean(),
-        )
-      }
-      .toList()
   }
 }
+
+@Serializable
+private data class MetadataScreen(
+  val name: String,
+  val packageName: String,
+  val navKeyQualifiedName: String,
+  val navKeySimpleName: String,
+  val viewModelQualifiedName: String,
+  val viewModelSimpleName: String,
+  val isFunction: Boolean,
+) {
+  fun toDomain(): ScreenInfo =
+    ScreenInfo(
+      name = name,
+      packageName = packageName,
+      navKeyQualifiedName = navKeyQualifiedName,
+      navKeySimpleName = navKeySimpleName,
+      viewModelQualifiedName = viewModelQualifiedName,
+      viewModelSimpleName = viewModelSimpleName,
+      isFunction = isFunction,
+    )
+
+  companion object {
+    fun fromDomain(screen: ScreenInfo): MetadataScreen =
+      MetadataScreen(
+        name = screen.name,
+        packageName = screen.packageName,
+        navKeyQualifiedName = screen.navKeyQualifiedName,
+        navKeySimpleName = screen.navKeySimpleName,
+        viewModelQualifiedName = screen.viewModelQualifiedName,
+        viewModelSimpleName = screen.viewModelSimpleName,
+        isFunction = screen.isFunction,
+      )
+  }
+}
+
+@Serializable
+private data class MetadataCapabilities(
+  val providers: List<String> = emptyList(),
+  val singletonProviders: List<String> = emptyList(),
+  val viewModels: List<String> = emptyList(),
+  val screens: List<String> = emptyList(),
+  val navKeys: List<String> = emptyList(),
+)

@@ -322,9 +322,7 @@ class NavigationBoilerplateTest {
       "Expected invalid @KatanaApp signature compilation failure, got ${result.exitCode}",
     )
     assertTrue(
-      result.messages.contains(
-        "must have either no parameters or exactly one parameter named 'content'"
-      ),
+      result.messages.contains("Non-'content' parameters must declare default values"),
       "Expected invalid @KatanaApp signature error message. Actual: ${result.messages}",
     )
   }
