@@ -355,17 +355,6 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
       body.beginControlFlow("CompositionLocalProvider(LocalNavigator provides navigator)")
     }
 
-    body.add(
-      """
-      NavDisplay(
-        backStack = backStack,
-        onBack = { if (backStack.size > 1) backStack.removeLast() },
-        entryProvider = entryProvider { getKatanaEntryProvider(component) }
-      )
-      """
-        .trimIndent() + "\n"
-    )
-
     if (contentParameter == null) {
       body.add("%L.%L(\n", appPackage, appName)
       forwardedParameters.forEach { parameter ->
