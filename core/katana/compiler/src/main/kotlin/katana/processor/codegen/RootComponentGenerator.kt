@@ -89,7 +89,7 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
     try {
       fileSpec.writeTo(
         codeGenerator = codeGenerator,
-        aggregating = false,
+        aggregating = true,
         originatingKSFiles = sourceFiles,
       )
     } catch (_: Exception) {

@@ -142,7 +142,7 @@ class FeatureSubcomponentGenerator(
     try {
       fileSpec.writeTo(
         codeGenerator = codeGenerator,
-        aggregating = false,
+        aggregating = true,
         originatingKSFiles =
           (modules + injectedClasses + viewModels).mapNotNull { it.containingFile },
       )
