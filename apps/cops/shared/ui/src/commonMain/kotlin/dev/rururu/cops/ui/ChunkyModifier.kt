@@ -1,4 +1,4 @@
-package dev.rururu.cops.components.ui
+package dev.rururu.cops.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

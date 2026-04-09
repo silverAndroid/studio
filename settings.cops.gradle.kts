@@ -16,7 +16,7 @@ include(":apps:cops:feature:auth:ui")
 
 include(":apps:cops:shared:components:button:ui")
 
-include(":apps:cops:shared:components:ui")
+include(":apps:cops:shared:ui")
 
 include(":apps:cops:feature:home:api")
 

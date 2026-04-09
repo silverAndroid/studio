@@ -26,7 +26,7 @@ kotlin {
 
   sourceSets {
     commonMain.dependencies {
-      implementation(projects.apps.cops.shared.components.ui)
+      implementation(projects.apps.cops.shared.ui)
 
       implementation(libs.compose.components.resources)
       implementation(libs.compose.foundation)

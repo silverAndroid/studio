@@ -15,7 +15,7 @@ val enableScreenshots: Provider<Boolean> =
 
 kotlin {
   android {
-    namespace = "dev.rururu.cops.components.ui"
+    namespace = "dev.rururu.cops.ui"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
     minSdk = libs.versions.android.minSdk.get().toInt()
 

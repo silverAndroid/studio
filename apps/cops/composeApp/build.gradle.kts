@@ -49,7 +49,7 @@ kotlin {
         implementation(projects.apps.cops.feature.auth.impl)
         implementation(projects.apps.cops.feature.auth.ui)
         implementation(projects.apps.cops.feature.home.ui)
-        implementation(projects.apps.cops.shared.components.ui)
+        implementation(projects.apps.cops.shared.ui)
         implementation(projects.core)
         implementation(projects.core.katana.core)
         implementation(projects.core.navigation.api)

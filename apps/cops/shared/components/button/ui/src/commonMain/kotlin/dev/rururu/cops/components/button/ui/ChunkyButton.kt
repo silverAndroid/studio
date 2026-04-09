@@ -16,8 +16,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import dev.rururu.cops.components.ui.COpsTheme
-import dev.rururu.cops.components.ui.chunkyStyle
+import dev.rururu.cops.ui.COpsTheme
+import dev.rururu.cops.ui.chunkyStyle
 
 @Composable
 fun ChunkyButton(

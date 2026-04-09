@@ -24,12 +24,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.rururu.cops.components.button.ui.ChunkyButton
-import dev.rururu.cops.components.ui.COpsTheme
-import dev.rururu.cops.components.ui.chunkyStyle
 import dev.rururu.cops.feature.auth.api.AuthRoute
 import dev.rururu.cops.icons.AppleIcon
 import dev.rururu.cops.icons.GoogleIcon
 import dev.rururu.cops.icons.ImportContactsIcon
+import dev.rururu.cops.ui.COpsTheme
+import dev.rururu.cops.ui.chunkyStyle
 import io.github.jan.supabase.compose.auth.composable.GoogleDialogType
 import io.github.jan.supabase.compose.auth.composable.rememberSignInWithApple
 import io.github.jan.supabase.compose.auth.composable.rememberSignInWithGoogle

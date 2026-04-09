@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import dev.rururu.cops.components.ui.COpsTheme
+import dev.rururu.cops.ui.COpsTheme
 import dev.rururu.snackbar.api.SnackbarChannel
 import katana.KatanaApp
 import katana.katanaInject

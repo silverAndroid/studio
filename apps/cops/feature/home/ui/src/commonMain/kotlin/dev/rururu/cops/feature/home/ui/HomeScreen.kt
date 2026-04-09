@@ -1,5 +1,8 @@
 package dev.rururu.cops.feature.home.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -13,7 +16,8 @@ fun HomeScreen(modifier: Modifier = Modifier, viewModel: HomeViewModel = katanaV
   HomeScreenContent(modifier)
 }
 
+@Suppress("ktlint:compose:modifier-not-used-at-root")
 @Composable
 fun HomeScreenContent(modifier: Modifier = Modifier) {
-  Text("Home", modifier = modifier)
+  Scaffold { insets -> Column(modifier.padding(insets)) { Text("My Ingredients", COpsTheme) } }
 }
