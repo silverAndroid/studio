@@ -96,16 +96,20 @@ subprojects {
   }
 }
 
+val previewModules =
+  listOf(
+    ":apps:cops:feature:auth:ui",
+    ":apps:cops:shared:components:button:ui",
+    ":apps:cops:feature:home:ui",
+  )
+
 tasks.register("verifyScreenshots") {
   doFirst {
     if (!providers.gradleProperty("enableScreenshots").map(String::toBoolean).orElse(false).get()) {
       throw GradleException("Screenshots are disabled. Re-run with -PenableScreenshots=true")
     }
   }
-  dependsOn(
-    ":apps:cops:feature:auth:ui:verifyRoborazziAndroidHostTest",
-    ":apps:cops:shared:components:button:ui:verifyRoborazziAndroidHostTest",
-  )
+  dependsOn(previewModules.map { "$it:verifyRoborazziAndroidHostTest" })
 }
 
 tasks.register("recordScreenshots") {
@@ -114,8 +118,5 @@ tasks.register("recordScreenshots") {
       throw GradleException("Screenshots are disabled. Re-run with -PenableScreenshots=true")
     }
   }
-  dependsOn(
-    ":apps:cops:feature:auth:ui:syncRoborazziScreenshots",
-    ":apps:cops:shared:components:button:ui:syncRoborazziScreenshots",
-  )
+  dependsOn(previewModules.map { "$it:syncRoborazziScreenshots" })
 }
