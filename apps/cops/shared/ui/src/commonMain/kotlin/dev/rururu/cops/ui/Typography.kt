@@ -8,9 +8,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import org.jetbrains.compose.resources.Font
-import studio.apps.cops.shared.components.ui.generated.resources.Nunito_Variable
-import studio.apps.cops.shared.components.ui.generated.resources.Res
-import studio.apps.cops.shared.components.ui.generated.resources.Rubik_Variable
+import studio.apps.cops.shared.ui.generated.resources.Nunito_Variable
+import studio.apps.cops.shared.ui.generated.resources.Res
+import studio.apps.cops.shared.ui.generated.resources.Rubik_Variable
 
 val Rubik: FontFamily
   @Composable
@@ -91,6 +91,5 @@ data class COpsTypography(
   val bodySmall: TextStyle,
 )
 
-// Provide a dummy/empty fallback for the CompositionLocal
 val LocalCOpsTypography =
   staticCompositionLocalOf<COpsTypography> { error("No Typography provided") }

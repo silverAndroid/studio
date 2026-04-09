@@ -12,6 +12,7 @@ class COpsColors(
   background: Color,
   surface: Color,
   text: Color,
+  border: Color,
   muted: Color,
   accent: Color,
 ) {
@@ -30,6 +31,9 @@ class COpsColors(
   var text by mutableStateOf(text)
     private set
 
+  var border by mutableStateOf(border)
+    private set
+
   var muted by mutableStateOf(muted)
     private set
 
@@ -45,6 +49,7 @@ fun lightColors() =
     background = Color(0xFFFFF8F0),
     surface = Color(0xFFFFFFFF),
     text = Color(0xFF2B2D42),
+    border = Color(0xFF2B2D42),
     muted = Color(0xFF8D99AE),
     accent = Color(0xFFFFB703),
   )
