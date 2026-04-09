@@ -5,9 +5,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import dev.rururu.cops.feature.auth.api.AuthRoute
 import dev.rururu.cops.feature.home.api.HomeRoute
 import io.github.jan.supabase.SupabaseClient
@@ -33,7 +37,10 @@ class MainActivity : ComponentActivity() {
       val authStatus by sessionFlow.collectAsState()
 
       if (authStatus == SessionStatus.Initializing) {
-        CircularProgressIndicator()
+        // TODO: Show splash screen instead
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          CircularProgressIndicator()
+        }
       } else {
         Katana_COpsApp(
           component,
