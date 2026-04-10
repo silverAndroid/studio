@@ -21,3 +21,5 @@ dependencyResolutionManagement {
 include(":formatters")
 
 include(":generators")
+
+include(":screenshot-testing")

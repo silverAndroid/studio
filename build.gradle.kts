@@ -4,6 +4,7 @@ import dev.rururu.formatters.LibsVersionsTomlSorter
 import dev.rururu.formatters.SettingsGradleSorter
 import dev.rururu.generators.AppGeneratorTask
 import dev.rururu.generators.ModuleGeneratorTask
+import dev.rururu.screenshot.testing.EnsureScreenshotsEnabledTask
 
 plugins {
   // this is necessary to avoid the plugins to be loaded multiple times
@@ -14,6 +15,7 @@ plugins {
   alias(libs.plugins.composeMultiplatform) apply false
   id("dev.rururu.formatters")
   id("dev.rururu.generators")
+  id("dev.rururu.screenshotTesting")
   alias(libs.plugins.kotlinJvm) apply false
   alias(libs.plugins.kotlinMultiplatform) apply false
   alias(libs.plugins.ksp) apply false
@@ -103,20 +105,20 @@ val previewModules =
     ":apps:cops:feature:home:ui",
   )
 
-tasks.register("verifyScreenshots") {
-  doFirst {
-    if (!providers.gradleProperty("enableScreenshots").map(String::toBoolean).orElse(false).get()) {
-      throw GradleException("Screenshots are disabled. Re-run with -PenableScreenshots=true")
-    }
+val screenshotsEnabledProvider =
+  providers.gradleProperty("enableScreenshots").map(String::toBoolean).orElse(false)
+
+val checkScreenshotsEnabled by
+  tasks.register<EnsureScreenshotsEnabledTask>("checkScreenshotsEnabled") {
+    screenshotsEnabled.set(screenshotsEnabledProvider)
   }
+
+tasks.register("verifyScreenshots") {
+  dependsOn(checkScreenshotsEnabled)
   dependsOn(previewModules.map { "$it:verifyRoborazziAndroidHostTest" })
 }
 
 tasks.register("recordScreenshots") {
-  doFirst {
-    if (!providers.gradleProperty("enableScreenshots").map(String::toBoolean).orElse(false).get()) {
-      throw GradleException("Screenshots are disabled. Re-run with -PenableScreenshots=true")
-    }
-  }
+  dependsOn(checkScreenshotsEnabled)
   dependsOn(previewModules.map { "$it:syncRoborazziScreenshots" })
 }

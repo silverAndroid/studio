@@ -1,9 +1,11 @@
+import dev.rururu.screenshot.testing.SyncRoborazziScreenshotsTask
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 
 plugins {
   alias(libs.plugins.androidLibrary)
   alias(libs.plugins.composeCompiler)
   alias(libs.plugins.composeMultiplatform)
+  id("dev.rururu.screenshotTesting")
   alias(libs.plugins.kotlinMultiplatform)
   alias(libs.plugins.ksp)
   alias(libs.plugins.roborazzi)
@@ -69,17 +71,8 @@ roborazzi {
   }
 }
 
-tasks.register<Copy>("syncRoborazziScreenshots") {
+tasks.register<SyncRoborazziScreenshotsTask>("syncRoborazziScreenshots") {
   dependsOn("recordRoborazziAndroidHostTest")
-
-  val screenshotsDir = layout.projectDirectory.dir("screenshots").asFile
-  from(layout.buildDirectory.dir("outputs/roborazzi"))
-  into(screenshotsDir)
-
-  doFirst {
-    screenshotsDir.mkdirs()
-    screenshotsDir
-      .resolve(".gitignore")
-      .writeText("*_actual.png\n" + "*_compare.png\n" + "build.gradle.kts\n" + "/build\n")
-  }
+  roborazziOutputDir.set(layout.buildDirectory.dir("outputs/roborazzi"))
+  screenshotsDir.set(layout.projectDirectory.dir("screenshots"))
 }

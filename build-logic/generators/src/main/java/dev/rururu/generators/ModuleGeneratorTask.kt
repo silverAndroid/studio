@@ -379,24 +379,10 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
       if (submodule == SubmoduleType.UI) {
         """
         |
-        |tasks.register<Copy>("syncRoborazziScreenshots") {
+        |tasks.register<SyncRoborazziScreenshotsTask>("syncRoborazziScreenshots") {
         |    dependsOn("recordRoborazziAndroidHostTest")
-        |
-        |    val screenshotsDir = layout.projectDirectory.dir("screenshots").asFile
-        |    from(layout.buildDirectory.dir("outputs/roborazzi"))
-        |    into(screenshotsDir)
-        |
-        |    doFirst {
-        |        screenshotsDir.mkdirs()
-        |        screenshotsDir
-        |            .resolve(".gitignore")
-        |            .writeText(
-        |                "*_actual.png\n" +
-        |                    "*_compare.png\n" +
-        |                    "build.gradle.kts\n" +
-        |                    "/build\n"
-        |            )
-        |    }
+        |    roborazziOutputDir.set(layout.buildDirectory.dir("outputs/roborazzi"))
+        |    screenshotsDir.set(layout.projectDirectory.dir("screenshots"))
         |}
         """
           .trimMargin()
@@ -404,12 +390,20 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
         ""
       }
 
+    val screenshotTestingPlugin =
+      if (submodule == SubmoduleType.UI) {
+        "\n    id(\"dev.rururu.screenshotTesting\")"
+      } else {
+        ""
+      }
+
     return """
+        |import dev.rururu.screenshot.testing.SyncRoborazziScreenshotsTask
         |import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
         |
         |plugins {
         |    alias(libs.plugins.kotlinMultiplatform)
-        |    alias(libs.plugins.androidLibrary)$composePlugin$roborazziPlugin
+        |    alias(libs.plugins.androidLibrary)$composePlugin$roborazziPlugin$screenshotTestingPlugin
         |}
         |
         |kotlin {

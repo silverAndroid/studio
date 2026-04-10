@@ -1,12 +1,14 @@
 @file:OptIn(ExperimentalRoborazziApi::class)
 
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import dev.rururu.screenshot.testing.SyncRoborazziScreenshotsTask
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 
 plugins {
   alias(libs.plugins.androidLibrary)
   alias(libs.plugins.composeCompiler)
   alias(libs.plugins.composeMultiplatform)
+  id("dev.rururu.screenshotTesting")
   alias(libs.plugins.kotlinMultiplatform)
   alias(libs.plugins.kotlinSerialization)
   alias(libs.plugins.ksp)
@@ -98,26 +100,9 @@ if (enableScreenshots.get()) {
     }
   }
 
-  tasks.register<Copy>("syncRoborazziScreenshots") {
+  tasks.register<SyncRoborazziScreenshotsTask>("syncRoborazziScreenshots") {
     dependsOn("recordRoborazziAndroidHostTest")
-
-    val screenshotsDir = layout.projectDirectory.dir("screenshots").asFile
-    from(layout.buildDirectory.dir("outputs/roborazzi"))
-    into(screenshotsDir)
-
-    doFirst {
-      screenshotsDir.mkdirs()
-      screenshotsDir
-        .resolve(".gitignore")
-        .writeText(
-          """
-          *_actual.png
-          *_compare.png
-          build.gradle.kts
-          /build
-          """
-            .trimIndent() + "\n"
-        )
-    }
+    roborazziOutputDir.set(layout.buildDirectory.dir("outputs/roborazzi"))
+    screenshotsDir.set(layout.projectDirectory.dir("screenshots"))
   }
 }
