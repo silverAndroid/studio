@@ -12,4 +12,8 @@ gradlePlugin {
   }
 }
 
-dependencies { testImplementation(libs.kotlin.test) }
+dependencies {
+  implementation(libs.kotlinx.coroutines.core)
+
+  testImplementation(libs.kotlin.test)
+}
