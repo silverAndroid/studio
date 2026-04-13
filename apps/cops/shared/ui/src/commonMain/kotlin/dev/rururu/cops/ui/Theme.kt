@@ -1,18 +1,27 @@
 package dev.rururu.cops.ui
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 
 @Composable
-fun COpsTheme(
-  colors: COpsColors = lightColors(), // You could add darkColors() here later
-  content: @Composable () -> Unit,
-) {
+fun COpsTheme(isDarkMode: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
   val typography = COpsTypography()
+  val colors =
+    remember(isDarkMode) {
+      if (isDarkMode) {
+        darkColors()
+      } else {
+        lightColors()
+      }
+    }
 
   CompositionLocalProvider(
     LocalCOpsColors provides colors,
     LocalCOpsTypography provides typography,
+    LocalContentColor provides colors.text,
     content = content,
   )
 }

@@ -44,7 +44,7 @@ class COpsColors(
 // Instantiate your specific hex codes
 fun lightColors() =
   COpsColors(
-    primary = Color(0xFFFF5A5F),
+    primary = Color(0xFFFFB5157),
     onPrimary = Color(0xFFFFFFFF),
     background = Color(0xFFFFF8F0),
     surface = Color(0xFFFFFFFF),
@@ -52,6 +52,18 @@ fun lightColors() =
     border = Color(0xFF2B2D42),
     muted = Color(0xFF8D99AE),
     accent = Color(0xFFFFB703),
+  )
+
+fun darkColors() =
+  COpsColors(
+    primary = Color(0xFFFF5A5F),
+    onPrimary = Color(0xFFFFFFFF),
+    background = Color(0xFF1A1C2C),
+    surface = Color(0xFF2B2D42),
+    text = Color(0xFFF1F1F1),
+    border = Color(0xFF000000),
+    muted = Color(0xFF8D99AE),
+    accent = Color(0xFFFFC300),
   )
 
 val LocalCOpsColors = staticCompositionLocalOf<COpsColors> { error("No COpsColors provided") }

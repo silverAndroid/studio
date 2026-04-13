@@ -47,6 +47,7 @@ kotlin {
         implementation(projects.core.katana.core)
         implementation(projects.core.navigation.api)
         implementation(projects.core.snackbar.api)
+        implementation(projects.core.snackbar.impl)
         implementation(projects.icons.apple)
         implementation(projects.icons.google)
         implementation(projects.icons.importContacts)

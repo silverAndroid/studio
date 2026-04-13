@@ -30,12 +30,16 @@ kotlin {
   @OptIn(ExperimentalWasmDsl::class) wasmJs { browser() }
 
   sourceSets {
+    androidMain.dependencies { implementation(libs.compose.uiTooling) }
     commonMain.dependencies {
       implementation(projects.apps.cops.feature.home.api)
       implementation(projects.apps.cops.shared.components.button.ui)
+      implementation(projects.apps.cops.shared.components.card.ui)
       implementation(projects.apps.cops.shared.ui)
       implementation(projects.core.katana.core)
       implementation(projects.core.navigation.api)
+      implementation(projects.core.snackbar.api)
+      implementation(projects.core.snackbar.impl)
       implementation(projects.icons.add)
       implementation(projects.icons.arrowForward)
       implementation(projects.icons.close)

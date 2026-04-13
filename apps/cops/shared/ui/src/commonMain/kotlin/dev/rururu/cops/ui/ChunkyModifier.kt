@@ -25,7 +25,7 @@ fun Modifier.chunkyStyle(
   shadowOffset: Dp = 4.dp,
 ): Modifier = composed {
   val backgroundColor = backgroundColor ?: COpsTheme.colors.surface
-  val borderColor = borderColor ?: COpsTheme.colors.text
+  val borderColor = borderColor ?: COpsTheme.colors.border
 
   this
     // Physically push the element down and right when pressed

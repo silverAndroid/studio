@@ -17,7 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import dev.rururu.cops.ui.COpsTheme
 import dev.rururu.cops.ui.chunkyStyle
@@ -55,8 +55,10 @@ fun ChunkyButton(
   }
 }
 
-@Preview
+@PreviewLightDark
 @Composable
 private fun ChunkyButtonPreview() {
-  COpsTheme { ChunkyButton(onClick = {}) { Text(text = "Sign in with Google") } }
+  COpsTheme {
+    ChunkyButton(onClick = {}, Modifier.padding(8.dp)) { Text(text = "Sign in with Google") }
+  }
 }

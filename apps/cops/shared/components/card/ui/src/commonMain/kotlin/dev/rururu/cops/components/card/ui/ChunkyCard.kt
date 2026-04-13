@@ -1,4 +1,4 @@
-package dev.rururu.cops.components.button.ui
+package dev.rururu.cops.components.card.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -15,7 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.rururu.cops.ui.COpsTheme
@@ -54,7 +54,7 @@ fun ChunkyCard(
   )
 }
 
-@Preview
+@PreviewLightDark
 @Composable
 private fun ChunkyCardPreview() {
   COpsTheme {

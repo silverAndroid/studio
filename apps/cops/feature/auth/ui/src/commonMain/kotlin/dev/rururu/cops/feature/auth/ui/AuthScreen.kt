@@ -21,7 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import dev.rururu.cops.components.button.ui.ChunkyButton
 import dev.rururu.cops.feature.auth.api.AuthRoute
@@ -126,7 +126,7 @@ fun AuthScreenContent(
   }
 }
 
-@Preview
+@PreviewLightDark
 @Composable
 private fun AuthScreenPreview() {
   COpsTheme { Surface(color = COpsTheme.colors.surface) { AuthScreenContent() } }

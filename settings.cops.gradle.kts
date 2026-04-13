@@ -24,4 +24,6 @@ include(":apps:cops:feature:home:impl")
 
 include(":apps:cops:feature:home:ui")
 
+include(":apps:cops:shared:components:card:ui")
+
 includeSharedModules()
