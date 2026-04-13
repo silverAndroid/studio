@@ -337,6 +337,17 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
         ""
       }
 
+    val androidMainDependencies =
+      if (submodule == SubmoduleType.UI) {
+        """
+        |
+        |        androidMain.dependencies { implementation(libs.compose.uiTooling) }
+        """
+          .trimMargin()
+      } else {
+        ""
+      }
+
     val androidHostTestDependencies =
       if (submodule == SubmoduleType.UI) {
         """
@@ -420,7 +431,7 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
         |
         |    @OptIn(ExperimentalWasmDsl::class) wasmJs { browser() }
         |
-        |    sourceSets {
+        |    sourceSets {$androidMainDependencies
         |        commonMain.dependencies {
         |            $dependencies
         |        }
