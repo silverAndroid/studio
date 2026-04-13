@@ -15,6 +15,7 @@ class COpsColors(
   border: Color,
   muted: Color,
   accent: Color,
+  error: Color,
 ) {
   var primary by mutableStateOf(primary)
     private set
@@ -39,6 +40,9 @@ class COpsColors(
 
   var accent by mutableStateOf(accent)
     private set
+
+  var error by mutableStateOf(error)
+    private set
 }
 
 // Instantiate your specific hex codes
@@ -52,6 +56,7 @@ fun lightColors() =
     border = Color(0xFF2B2D42),
     muted = Color(0xFF8D99AE),
     accent = Color(0xFFFFB703),
+    error = Color(0xFFFF5A5F),
   )
 
 fun darkColors() =
@@ -64,6 +69,7 @@ fun darkColors() =
     border = Color(0xFF000000),
     muted = Color(0xFF8D99AE),
     accent = Color(0xFFFFC300),
+    error = Color(0xFFFFB5157),
   )
 
 val LocalCOpsColors = staticCompositionLocalOf<COpsColors> { error("No COpsColors provided") }
