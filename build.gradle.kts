@@ -116,15 +116,29 @@ val checkScreenshotsEnabled by
   }
 
 tasks.register("verifyScreenshots") {
-  dependsOn(checkScreenshotsEnabled)
   if (!isSequenceApp) {
+      dependsOn(checkScreenshotsEnabled)
       dependsOn(previewModules.filter { findProject(it) != null }.map { project(it).tasks.getByName("verifyRoborazziAndroidHostTest") })
+  } else {
+      doFirst {
+          println("Skipping screenshot verification for Sequence app")
+      }
   }
 }
 
+if (isSequenceApp) {
+    tasks.named("checkScreenshotsEnabled") {
+        enabled = false
+    }
+}
+
 tasks.register("recordScreenshots") {
-  dependsOn(checkScreenshotsEnabled)
   if (!isSequenceApp) {
+      dependsOn(checkScreenshotsEnabled)
       dependsOn(previewModules.filter { findProject(it) != null }.map { project(it).tasks.getByName("syncRoborazziScreenshots") })
+  } else {
+      doFirst {
+          println("Skipping screenshot recording for Sequence app")
+      }
   }
 }

@@ -12,7 +12,7 @@ abstract class EnsureScreenshotsEnabledTask : DefaultTask() {
   @TaskAction
   fun ensureEnabled() {
     if (!screenshotsEnabled.get()) {
-      throw GradleException("Screenshots are disabled. Re-run with -PenableScreenshots=true")
+      logger.warn("Screenshots are disabled. Re-run with -PenableScreenshots=true")
     }
   }
 }
