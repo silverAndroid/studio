@@ -101,11 +101,12 @@ subprojects {
 val activeAppsProperty = providers.gradleProperty("activeApps").orElse("cops").get()
 val isSequenceApp = activeAppsProperty.contains("sequence")
 
-val previewModules = listOf(
+val previewModules =
+  listOf(
     ":apps:cops:feature:auth:ui",
     ":apps:cops:shared:components:button:ui",
     ":apps:cops:feature:home:ui",
-)
+  )
 
 val screenshotsEnabledProvider =
   providers.gradleProperty("enableScreenshots").map(String::toBoolean).orElse(false)
@@ -117,28 +118,30 @@ val checkScreenshotsEnabled by
 
 tasks.register("verifyScreenshots") {
   if (!isSequenceApp) {
-      dependsOn(checkScreenshotsEnabled)
-      dependsOn(previewModules.filter { findProject(it) != null }.map { project(it).tasks.getByName("verifyRoborazziAndroidHostTest") })
+    dependsOn(checkScreenshotsEnabled)
+    dependsOn(
+      previewModules
+        .filter { findProject(it) != null }
+        .map { project(it).tasks.getByName("verifyRoborazziAndroidHostTest") }
+    )
   } else {
-      doFirst {
-          println("Skipping screenshot verification for Sequence app")
-      }
+    doFirst { println("Skipping screenshot verification for Sequence app") }
   }
 }
 
 if (isSequenceApp) {
-    tasks.named("checkScreenshotsEnabled") {
-        enabled = false
-    }
+  tasks.named("checkScreenshotsEnabled") { enabled = false }
 }
 
 tasks.register("recordScreenshots") {
   if (!isSequenceApp) {
-      dependsOn(checkScreenshotsEnabled)
-      dependsOn(previewModules.filter { findProject(it) != null }.map { project(it).tasks.getByName("syncRoborazziScreenshots") })
+    dependsOn(checkScreenshotsEnabled)
+    dependsOn(
+      previewModules
+        .filter { findProject(it) != null }
+        .map { project(it).tasks.getByName("syncRoborazziScreenshots") }
+    )
   } else {
-      doFirst {
-          println("Skipping screenshot recording for Sequence app")
-      }
+    doFirst { println("Skipping screenshot recording for Sequence app") }
   }
 }
