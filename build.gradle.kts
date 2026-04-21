@@ -98,12 +98,14 @@ subprojects {
   }
 }
 
-val previewModules =
-  listOf(
+val activeAppsProperty = providers.gradleProperty("activeApps").orElse("cops").get()
+val isSequenceApp = activeAppsProperty.contains("sequence")
+
+val previewModules = listOf(
     ":apps:cops:feature:auth:ui",
     ":apps:cops:shared:components:button:ui",
     ":apps:cops:feature:home:ui",
-  )
+)
 
 val screenshotsEnabledProvider =
   providers.gradleProperty("enableScreenshots").map(String::toBoolean).orElse(false)
@@ -115,10 +117,14 @@ val checkScreenshotsEnabled by
 
 tasks.register("verifyScreenshots") {
   dependsOn(checkScreenshotsEnabled)
-  dependsOn(previewModules.map { "$it:verifyRoborazziAndroidHostTest" })
+  if (!isSequenceApp) {
+      dependsOn(previewModules.filter { findProject(it) != null }.map { project(it).tasks.getByName("verifyRoborazziAndroidHostTest") })
+  }
 }
 
 tasks.register("recordScreenshots") {
   dependsOn(checkScreenshotsEnabled)
-  dependsOn(previewModules.map { "$it:syncRoborazziScreenshots" })
+  if (!isSequenceApp) {
+      dependsOn(previewModules.filter { findProject(it) != null }.map { project(it).tasks.getByName("syncRoborazziScreenshots") })
+  }
 }
