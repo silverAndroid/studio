@@ -1,99 +1,52 @@
-This is a Kotlin Multiplatform project targeting Android, iOS, Web, Server.
+# Studio
 
-* [/composeApp](./composeApp/src) is for code that will be shared across your Compose Multiplatform applications.
-  It contains several subfolders:
-    - [commonMain](./composeApp/src/commonMain/kotlin) is for code that’s common for all targets.
-    - Other folders are for Kotlin code that will be compiled for only the platform indicated in the folder name.
-      For example, if you want to use Apple’s CoreCrypto for the iOS part of your Kotlin app,
-      the [iosMain](./composeApp/src/iosMain/kotlin) folder would be the right place for such calls.
-      Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./composeApp/src/jvmMain/kotlin)
-      folder is the appropriate location.
+**Studio** represents the intersection of the **Workshop** and the **Lab**.
 
-* [/iosApp](./iosApp/iosApp) contains iOS applications. Even if you’re sharing your UI with Compose Multiplatform,
-  you need this entry point for your iOS app. This is also where you should add SwiftUI code for your project.
+The name was chosen deliberately: a studio is where the **process** of learning meets the **result** of shipping. This Gradle monorepo serves two primary purposes:
 
-* [/server](./server/src/main/kotlin) is for the Ktor server application.
+* **The Sandbox (The Lab):** A high-velocity environment for breaking things, mastering new tech (Kotlin, Compose, KSP), and technical R&D.
+* **The Foundry (The Workshop):** A reliable pipeline for crafting and maintaining functional, high-quality apps for myself and my inner circle.
 
-* [/shared](./shared/src) is for the code that will be shared between all targets in the project.
-  The most important subfolder is [commonMain](./shared/src/commonMain/kotlin). If preferred, you
-  can add code to the platform-specific folders here too.
+One roof, many experiments, and a few finished pieces.
 
-### Build and Run Android Application
+## Project Structure
 
-To build and run the development version of the Android app, use the run configuration from the run widget
-in your IDE’s toolbar or build it directly from the terminal:
+* **`/apps`**: Contains the main applications. Each app has its own feature and shared modules.
+* **`/build-logic`**: Contains convention plugins and build configurations to keep build scripts clean and DRY.
+* **`/core`**: Shared core utilities, domain logic, and infrastructural components used across multiple apps.
+* **`/icons`**: Vector assets and icons shared across projects.
+* **`settings.*.gradle.kts`**: Dedicated settings files for different app targets (e.g., `settings.cops.gradle.kts`, `settings.grimoire.gradle.kts`). These files conditionally include modules, ensuring the IDE only indexes what is necessary for the active application.
 
-- on macOS/Linux
-  ```shell
-  ./gradlew :composeApp:assembleDebug
-  ```
-- on Windows
-  ```shell
-  .\gradlew.bat :composeApp:assembleDebug
-  ```
+## Common Tasks
 
-### Build and Run Server
+### Build Apps
+The monorepo uses Gradle properties to determine which app modules to include and build. By default, it targets the active apps defined in your properties or entry configurations.
+```shell
+./gradlew build
+```
 
-To build and run the development version of the server, use the run configuration from the run widget
-in your IDE’s toolbar or run it directly from the terminal:
+### Run Generators
+This monorepo leverages custom generators to scaffold new code.
 
-- on macOS/Linux
-  ```shell
-  ./gradlew :server:run
-  ```
-- on Windows
-  ```shell
-  .\gradlew.bat :server:run
-  ```
+**Generate an App:**
+```shell
+./gradlew generateApp -PappName=<name> -Ptemplate=<template>
+```
 
-### Build and Run Web Application
+**Generate a Module:**
+```shell
+./gradlew generateModule -PmoduleType=<type> -PmoduleName=<name> -PappName=<app>
+```
 
-To build and run the development version of the web app, use the run configuration from the run widget
-in your IDE's toolbar or run it directly from the terminal:
+### Screenshot Testing (Android)
+Screenshot tests are executed using Roborazzi. Note that `enableScreenshots=true` might be required depending on your configuration.
 
-- for the Wasm target (faster, modern browsers):
-    - on macOS/Linux
-      ```shell
-      ./gradlew :composeApp:wasmJsBrowserDevelopmentRun
-      ```
-    - on Windows
-      ```shell
-      .\gradlew.bat :composeApp:wasmJsBrowserDevelopmentRun
-      ```
-- for the JS target (slower, supports older browsers):
-    - on macOS/Linux
-      ```shell
-      ./gradlew :composeApp:jsBrowserDevelopmentRun
-      ```
-    - on Windows
-      ```shell
-      .\gradlew.bat :composeApp:jsBrowserDevelopmentRun
-      ```
+**Record/Update baselines:**
+```shell
+./gradlew recordScreenshots -PenableScreenshots=true
+```
 
-### Build and Run iOS Application
-
-To build and run the development version of the iOS app, use the run configuration from the run widget
-in your IDE’s toolbar or open the [/iosApp](./iosApp) directory in Xcode and run it from there.
-
-### Screenshot Tests (Android)
-
-- Record/update baselines:
-  ```shell
-  ./gradlew recordScreenshots
-  ```
-- Verify screenshots against baselines:
-  ```shell
-  ./gradlew verifyScreenshots
-  ```
-
-Roborazzi output is generated under each module's `build` directory.
-
----
-
-Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html),
-[Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform/#compose-multiplatform),
-[Kotlin/Wasm](https://kotl.in/wasm/)…
-
-We would appreciate your feedback on Compose/Web and Kotlin/Wasm in the public Slack
-channel [#compose-web](https://slack-chats.kotlinlang.org/c/compose-web).
-If you face any issues, please report them on [YouTrack](https://youtrack.jetbrains.com/newIssue?project=CMP).
+**Verify screenshots against baselines:**
+```shell
+./gradlew verifyScreenshots -PenableScreenshots=true
+```
