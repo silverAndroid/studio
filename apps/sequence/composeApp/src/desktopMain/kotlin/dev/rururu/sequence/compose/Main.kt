@@ -26,27 +26,33 @@ import androidx.compose.ui.window.rememberWindowState
 import dev.rururu.sequence.compose.ai.OllamaService
 import dev.rururu.sequence.compose.git.GitService
 import dev.rururu.sequence.compose.ui.ThreePaneScaffold
+import katana.Inject
 import katana.KatanaApp
+import katana.KatanaViewModel
 import katana.generated.KatanaComponent
 import katana.generated.Katana_SequenceApp
-import katana.katanaInject
+import katana.katanaViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@KatanaViewModel
+class SequenceViewModel @Inject constructor(
+    val gitService: GitService,
+    val ollamaService: OllamaService
+)
+
 @KatanaApp
 @Composable
 fun SequenceApp() {
-  val gitService: GitService = katanaInject()
-  val ollamaService: OllamaService = katanaInject()
-  AppContent(gitService, ollamaService)
+  val viewModel: SequenceViewModel = katanaViewModel()
+  AppContent(viewModel)
 }
 
 @Composable
 fun AppContent(
-  gitService: GitService,
-  ollamaService: OllamaService,
+  viewModel: SequenceViewModel,
   modifier: Modifier = Modifier,
 ) {
   var changedFiles by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -54,7 +60,7 @@ fun AppContent(
   val coroutineScope = rememberCoroutineScope()
 
   LaunchedEffect(Unit) {
-    withContext(Dispatchers.IO) { changedFiles = gitService.getChangedFiles() }
+    withContext(Dispatchers.IO) { changedFiles = viewModel.gitService.getChangedFiles() }
   }
 
   ThreePaneScaffold(
@@ -99,7 +105,7 @@ fun AppContent(
                 .trimIndent()
 
             coroutineScope.launch {
-              ollamaService
+              viewModel.ollamaService
                 .generate(prompt)
                 .catch { e -> aiResponse += "\nError: ${e.message}" }
                 .collect { chunk -> aiResponse += chunk }
