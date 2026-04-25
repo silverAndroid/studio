@@ -53,19 +53,27 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
       }
 
     val normalizedAppName = appName.orNull?.trim().orEmpty()
-    val requiresAppScope = moduleType == ModuleType.FEATURE || moduleType == ModuleType.COMMON
+    val requiresAppScope = moduleType == ModuleType.FEATURE
 
     if (requiresAppScope && normalizedAppName.isBlank()) {
       throw GradleException(
-        "Missing required -PappName=<app>. Feature and Common modules must specify an app name."
+        "Missing required -PappName=<app>. Feature modules must specify an app name."
       )
     }
 
     val moduleRelativePath =
       when (moduleType) {
         ModuleType.FEATURE -> "apps/$normalizedAppName/feature/$name"
-        ModuleType.COMMON -> "apps/$normalizedAppName/shared/$name"
+
+        ModuleType.COMMON ->
+          if (normalizedAppName.isBlank()) {
+            "core/$name"
+          } else {
+            "apps/$normalizedAppName/shared/$name"
+          }
+
         ModuleType.STANDALONE -> name
+
         ModuleType.ICON -> "icons/${toHyphenCase(name)}"
       }
 
@@ -204,8 +212,12 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
         ModuleType.FEATURE -> moduleRelativePath.removePrefix("apps/$app/")
 
         ModuleType.COMMON -> {
-          val sharedPath = moduleRelativePath.removePrefix("apps/$app/shared/")
-          "$app/$sharedPath"
+          if (app.isBlank()) {
+            moduleRelativePath
+          } else {
+            val sharedPath = moduleRelativePath.removePrefix("apps/$app/shared/")
+            "$app/$sharedPath"
+          }
         }
 
         else -> moduleRelativePath
@@ -759,7 +771,7 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     submodules: List<SubmoduleType>,
     targetAppName: String,
   ) {
-    if (!submodules.contains(SubmoduleType.IMPL)) {
+    if (!submodules.contains(SubmoduleType.IMPL) || targetAppName.isBlank()) {
       return
     }
 
