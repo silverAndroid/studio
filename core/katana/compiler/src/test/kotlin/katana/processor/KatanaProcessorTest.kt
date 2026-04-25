@@ -1655,6 +1655,48 @@ class KatanaProcessorTest {
   }
 
   @Test
+  fun `test katana viewmodel allows class-level inject annotation`() {
+    val source =
+      SourceFile.kotlin(
+        "ClassLevelInjectViewModel.kt",
+        """
+        package katana.sample
+        import katana.*
+
+        @Inject
+        @KatanaViewModel
+        class ClassInjectedViewModel constructor() : androidx.lifecycle.ViewModel()
+        """
+          .trimIndent(),
+      )
+
+    val viewModelFake =
+      SourceFile.kotlin(
+        "ViewModelFake.kt",
+        """
+        package androidx.lifecycle
+        open class ViewModel
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(source, viewModelFake, navigationApiTypeFakes, navigationImplFakes)
+        inheritClassPath = true
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, outputStream.toString())
+  }
+
+  @Test
   fun `test missing dependency validation error`() {
     val brokenSource =
       SourceFile.kotlin(

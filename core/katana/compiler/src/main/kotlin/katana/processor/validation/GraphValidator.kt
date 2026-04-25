@@ -99,9 +99,10 @@ class GraphValidator(private val logger: KSPLogger) {
 
       val hasInjectConstructor =
         vm.primaryConstructor?.getAnnotationsByType("katana.Inject")?.any() ?: false
-      if (!hasInjectConstructor) {
+      val hasInjectOnClass = vm.getAnnotationsByType("katana.Inject").any()
+      if (!hasInjectConstructor && !hasInjectOnClass) {
         val message =
-          "@KatanaViewModel annotated class '${vm.qualifiedName?.asString()}' must have an @Inject constructor"
+          "@KatanaViewModel annotated class '${vm.qualifiedName?.asString()}' must have @Inject on the class or constructor"
         logger.error(message, vm)
         throw KatanaProcessorException(message)
       }
