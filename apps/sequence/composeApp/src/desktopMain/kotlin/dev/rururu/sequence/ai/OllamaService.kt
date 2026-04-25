@@ -9,10 +9,10 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.utils.io.readUTF8Line
+import katana.Binds
 import katana.Inject
 import katana.InstallIn
 import katana.Module
-import katana.Provides
 import katana.Singleton
 import katana.SingletonComponent
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +31,7 @@ data class OllamaResponse(
   val done: Boolean? = null,
 )
 
+@Singleton
 interface OllamaService {
   fun generate(prompt: String): Flow<String>
 }
@@ -82,6 +83,6 @@ class KtorOllamaService @Inject constructor() : OllamaService {
 
 @Module
 @InstallIn(SingletonComponent::class)
-class AiModule {
-  @Provides @Singleton fun provideOllamaService(service: KtorOllamaService): OllamaService = service
+interface AiModule {
+  @Binds fun bindOllamaService(service: KtorOllamaService): OllamaService
 }

@@ -1,16 +1,17 @@
 package dev.rururu.sequence.git
 
 import java.io.File
+import katana.Binds
 import katana.Inject
 import katana.InstallIn
 import katana.Module
-import katana.Provides
 import katana.Singleton
 import katana.SingletonComponent
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder
 
+@Singleton
 interface GitService {
   fun getChangedFiles(): List<String>
 }
@@ -57,6 +58,6 @@ class JGitService @Inject constructor() : GitService {
 
 @Module
 @InstallIn(SingletonComponent::class)
-class GitModule {
-  @Provides @Singleton fun provideGitService(service: JGitService): GitService = service
+interface GitModule {
+  @Binds fun bindGitService(service: JGitService): GitService
 }

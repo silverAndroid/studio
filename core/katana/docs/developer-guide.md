@@ -7,6 +7,7 @@ This guide documents the day-to-day Katana usage model.
 - `@Inject`: marks injectable constructors/classes
 - `@Module`: marks a provider container
 - `@Provides`: marks provider methods inside a module
+- `@Binds`: declares alias bindings (`ReturnType <- parameterType`) inside a module
 - `@InstallIn`: declares component target (e.g., `SingletonComponent`)
 - `@KatanaViewModel`: marks DI-enabled ViewModels
 - `@Screen`: binds navigation key + composable screen + optional explicit ViewModel
@@ -34,8 +35,14 @@ Compile-time checks include:
 - ViewModel must have an `@Inject` constructor.
 - Constructor parameters must be provided by:
   - a `@Provides` function, or
+  - a `@Binds` alias, or
   - an `@Inject`-annotated class, or
   - the matching `navKey` (for screen-bound ViewModels).
+- `@Binds` rules:
+  - exactly one parameter
+  - return type assignable from parameter type
+  - cannot be combined with `@Provides` on the same method
+  - participates in singleton/install validation like other bindings
 
 ## Common issues
 

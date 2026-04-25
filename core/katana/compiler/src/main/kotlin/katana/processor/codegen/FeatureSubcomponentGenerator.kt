@@ -22,6 +22,7 @@ import com.squareup.kotlinpoet.TypeSpec
 import com.squareup.kotlinpoet.ksp.writeTo
 import katana.processor.KatanaProcessorException
 import katana.processor.model.BindingKey
+import katana.processor.model.BindingKind
 import katana.processor.model.BindingScope
 import katana.processor.model.ScreenInfo
 import katana.processor.util.findQualifier
@@ -32,7 +33,20 @@ class FeatureSubcomponentGenerator(
   private val codeGenerator: CodeGenerator,
   private val logger: KSPLogger,
 ) {
-  private data class ProviderEntry(val function: KSFunctionDeclaration, val scope: BindingScope)
+  private data class BindingEntry(
+    val key: BindingKey,
+    val function: KSFunctionDeclaration?,
+    val scope: BindingScope,
+    val kind: BindingKind,
+    val aliasTarget: BindingKey? = null,
+  )
+
+  private data class ProviderEntry(
+    val function: KSFunctionDeclaration?,
+    val scope: BindingScope,
+    val kind: BindingKind,
+    val aliasTarget: BindingKey? = null,
+  )
 
   fun generate(
     sourceModuleId: String,
@@ -52,42 +66,15 @@ class FeatureSubcomponentGenerator(
         .toMap()
 
     val providerByReturnType = linkedMapOf<BindingKey, ProviderEntry>()
-    modules.forEach { module ->
-      val installInAnnotations = module.getAnnotationsByType("katana.InstallIn").toList()
-      val hasSingleton = module.getAnnotationsByType("katana.Singleton").any()
-      val installInTargetDecl =
-        installInAnnotations
-          .firstOrNull()
-          ?.arguments
-          ?.firstOrNull { it.name?.asString() == "value" }
-          ?.value
-          ?.let { value ->
-            when (value) {
-              is com.google.devtools.ksp.symbol.KSType ->
-                value.declaration.qualifiedName?.asString()
-
-              else -> value.toString()
-            }
-          }
-      val isInstallInSingleton = installInTargetDecl == "katana.SingletonComponent"
-      val moduleScope =
-        if (isInstallInSingleton || hasSingleton) BindingScope.SINGLETON else BindingScope.SCREEN
-
-      module.getDeclaredFunctions().forEach { fn ->
-        if (fn.getAnnotationsByType("katana.Provides").any()) {
-          val returnType = fn.returnType?.resolve()?.declaration?.qualifiedName?.asString()
-          if (returnType != null) {
-            val fnScope =
-              if (fn.getAnnotationsByType("katana.Singleton").any()) {
-                BindingScope.SINGLETON
-              } else {
-                moduleScope
-              }
-            providerByReturnType[BindingKey(returnType, findQualifier(fn))] =
-              ProviderEntry(function = fn, scope = fnScope)
-          }
-        }
-      }
+    val bindingEntries = collectBindingEntries(modules)
+    bindingEntries.forEach { entry ->
+      providerByReturnType[entry.key] =
+        ProviderEntry(
+          function = entry.function,
+          scope = entry.scope,
+          kind = entry.kind,
+          aliasTarget = entry.aliasTarget,
+        )
     }
 
     val hasAndroidDependencies =
@@ -181,17 +168,21 @@ class FeatureSubcomponentGenerator(
       val moduleName = module.simpleName.asString()
       val varName = moduleName.replaceFirstChar { it.lowercase() }
       val moduleType = fqcnOrGuess(module.qualifiedName?.asString() ?: moduleName)
-      typeBuilder.addProperty(
-        PropertySpec.builder(varName, moduleType, KModifier.PRIVATE)
-          .initializer(
-            if (module.classKind == ClassKind.OBJECT) {
-              CodeBlock.of("%T", moduleType)
-            } else {
-              CodeBlock.of("%T()", moduleType)
-            }
-          )
-          .build()
-      )
+      val hasProvidesFunctions =
+        module.getDeclaredFunctions().any { it.getAnnotationsByType("katana.Provides").any() }
+      if (hasProvidesFunctions) {
+        typeBuilder.addProperty(
+          PropertySpec.builder(varName, moduleType, KModifier.PRIVATE)
+            .initializer(
+              if (module.classKind == ClassKind.OBJECT) {
+                CodeBlock.of("%T", moduleType)
+              } else {
+                CodeBlock.of("%T()", moduleType)
+              }
+            )
+            .build()
+        )
+      }
     }
 
     modules.forEach { module ->
@@ -240,6 +231,8 @@ class FeatureSubcomponentGenerator(
       }
     }
 
+    validateNoAliasCycles(providerByReturnType)
+
     (injectedClasses + viewModels).forEach { klass ->
       val fnName = "provide${klass.simpleName.asString()}"
       val simpleName = klass.simpleName.asString()
@@ -287,6 +280,7 @@ class FeatureSubcomponentGenerator(
           hasAndroidDependencies = hasAndroidDependencies,
           providerByReturnType = providerByReturnType,
           injectedClasses = injectedClasses,
+          injectableByFqcn = injectableByFqcn,
         )
       )
       .addFunction(buildCanCreateViewModelFunction())
@@ -313,65 +307,21 @@ class FeatureSubcomponentGenerator(
   ): CodeBlock {
     val resolved = param.type.resolve()
     val paramFqcn = resolved.declaration.qualifiedName?.asString()
-    val paramSimple = resolved.declaration.simpleName.asString()
     val paramQualifier = findQualifier(param)
 
-    return when {
-      paramFqcn == "android.content.Context" && paramQualifier == "katana.ApplicationContext" ->
-        CodeBlock.of(
-          "extras[%T.APPLICATION_CONTEXT] as %T",
-          CodegenPoetSupport.katanaCreationExtras,
-          fqcnOrGuess(paramFqcn),
-        )
-
-      paramFqcn == "android.content.Context" && paramQualifier == "katana.ActivityContext" ->
-        CodeBlock.of(
-          "extras[%T.ACTIVITY_CONTEXT] as %T",
-          CodegenPoetSupport.katanaCreationExtras,
-          fqcnOrGuess(paramFqcn),
-        )
-
-      paramFqcn == "android.app.Activity" ->
-        CodeBlock.of(
-          "extras[%T.ACTIVITY] as %T",
-          CodegenPoetSupport.katanaCreationExtras,
-          fqcnOrGuess(paramFqcn),
-        )
-
-      paramFqcn != null &&
-        providerByReturnType.containsKey(BindingKey(paramFqcn, paramQualifier)) -> {
-        val providerFn =
-          providerByReturnType
-            .getValue(BindingKey(paramFqcn, paramQualifier))
-            .function
-            .simpleName
-            .asString()
-        CodeBlock.of("%N(extras)", providerFn)
-      }
-
-      paramFqcn != null && providerByReturnType.containsKey(BindingKey(paramFqcn, null)) -> {
-        val providerFn =
-          providerByReturnType.getValue(BindingKey(paramFqcn, null)).function.simpleName.asString()
-        CodeBlock.of("%N(extras)", providerFn)
-      }
-
-      paramFqcn != null && injectableByFqcn.containsKey(paramFqcn) ->
-        CodeBlock.of("provide%L(extras)", paramSimple)
-
-      paramFqcn != null ->
-        CodeBlock.of(
-          "(extras[%T.COMPONENT] as %T).inject(%T::class)",
-          CodegenPoetSupport.katanaCreationExtras,
-          CodegenPoetSupport.katanaComponent,
-          fqcnOrGuess(paramFqcn),
-        )
-
-      else -> {
-        val message =
-          "[Katana] Unable to resolve @Provides parameter type for '${module.qualifiedName?.asString()}.${function.simpleName.asString()}'."
-        logger.error(message, function)
-        throw KatanaProcessorException(message)
-      }
+    return if (paramFqcn != null) {
+      resolveBindingAccess(
+        key = BindingKey(paramFqcn, paramQualifier),
+        fallbackKey = BindingKey(paramFqcn, null),
+        ownerLabel = "${module.qualifiedName?.asString()}.${function.simpleName.asString()}",
+        injectableByFqcn = injectableByFqcn,
+        providerByReturnType = providerByReturnType,
+      )
+    } else {
+      val message =
+        "[Katana] Unable to resolve @Provides parameter type for '${module.qualifiedName?.asString()}.${function.simpleName.asString()}'."
+      logger.error(message, function)
+      throw KatanaProcessorException(message)
     }
   }
 
@@ -384,7 +334,6 @@ class FeatureSubcomponentGenerator(
   ): CodeBlock {
     val resolved = param.type.resolve()
     val paramFqcn = resolved.declaration.qualifiedName?.asString()
-    val paramSimple = resolved.declaration.simpleName.asString()
     val paramQualifier = findQualifier(param)
     val navForVm = screens.find { it.viewModelQualifiedName == owner.qualifiedName?.asString() }
 
@@ -396,32 +345,14 @@ class FeatureSubcomponentGenerator(
           fqcnOrGuess(paramFqcn),
         )
 
-      paramFqcn != null &&
-        providerByReturnType.containsKey(BindingKey(paramFqcn, paramQualifier)) -> {
-        val providerFn =
-          providerByReturnType
-            .getValue(BindingKey(paramFqcn, paramQualifier))
-            .function
-            .simpleName
-            .asString()
-        CodeBlock.of("%N(extras)", providerFn)
-      }
-
-      paramFqcn != null && providerByReturnType.containsKey(BindingKey(paramFqcn, null)) -> {
-        val providerFn =
-          providerByReturnType.getValue(BindingKey(paramFqcn, null)).function.simpleName.asString()
-        CodeBlock.of("%N(extras)", providerFn)
-      }
-
-      paramFqcn != null && injectableByFqcn.containsKey(paramFqcn) ->
-        CodeBlock.of("provide%L(extras)", paramSimple)
-
       paramFqcn != null ->
-        CodeBlock.of(
-          "(extras[%T.COMPONENT] as %T).inject(%T::class)",
-          CodegenPoetSupport.katanaCreationExtras,
-          CodegenPoetSupport.katanaComponent,
-          fqcnOrGuess(paramFqcn),
+        resolveBindingAccess(
+          key = BindingKey(paramFqcn, paramQualifier),
+          fallbackKey = BindingKey(paramFqcn, null),
+          ownerLabel =
+            "${owner.qualifiedName?.asString()} constructor parameter '${param.name?.asString()}'",
+          injectableByFqcn = injectableByFqcn,
+          providerByReturnType = providerByReturnType,
         )
 
       else -> {
@@ -431,6 +362,259 @@ class FeatureSubcomponentGenerator(
         throw KatanaProcessorException(message)
       }
     }
+  }
+
+  private fun resolveBindingAccess(
+    key: BindingKey,
+    fallbackKey: BindingKey,
+    ownerLabel: String,
+    injectableByFqcn: Map<String, KSClassDeclaration>,
+    providerByReturnType: LinkedHashMap<BindingKey, ProviderEntry>,
+    traversed: Set<BindingKey> = emptySet(),
+  ): CodeBlock {
+    val effectiveKey =
+      when {
+        providerByReturnType.containsKey(key) -> key
+        providerByReturnType.containsKey(fallbackKey) -> fallbackKey
+        else -> null
+      }
+
+    if (effectiveKey != null) {
+      if (effectiveKey in traversed) {
+        val message =
+          "[Katana] Detected @Binds cycle while resolving '$ownerLabel' at key '${effectiveKey.asStorageKey()}'."
+        logger.error(message)
+        throw KatanaProcessorException(message)
+      }
+
+      val provider = providerByReturnType.getValue(effectiveKey)
+      return when (provider.kind) {
+        BindingKind.PROVIDES -> {
+          val providerFn = provider.function?.simpleName?.asString()
+          if (providerFn == null) {
+            val message =
+              "[Katana] Internal error: @Provides binding '${effectiveKey.asStorageKey()}' is missing function metadata."
+            logger.error(message)
+            throw KatanaProcessorException(message)
+          }
+          CodeBlock.of("%N(extras)", providerFn)
+        }
+
+        BindingKind.BINDS -> {
+          val aliasTarget = provider.aliasTarget
+          if (aliasTarget == null) {
+            val message =
+              "[Katana] Internal error: @Binds binding '${effectiveKey.asStorageKey()}' is missing alias target."
+            logger.error(message)
+            throw KatanaProcessorException(message)
+          }
+          resolveBindingAccess(
+            key = aliasTarget,
+            fallbackKey = BindingKey(aliasTarget.type, null),
+            ownerLabel = ownerLabel,
+            injectableByFqcn = injectableByFqcn,
+            providerByReturnType = providerByReturnType,
+            traversed = traversed + effectiveKey,
+          )
+        }
+      }
+    }
+
+    val fqcn = key.type
+    return when {
+      fqcn == "android.content.Context" && key.qualifier == "katana.ApplicationContext" ->
+        CodeBlock.of(
+          "extras[%T.APPLICATION_CONTEXT] as %T",
+          CodegenPoetSupport.katanaCreationExtras,
+          fqcnOrGuess(fqcn),
+        )
+
+      fqcn == "android.content.Context" && key.qualifier == "katana.ActivityContext" ->
+        CodeBlock.of(
+          "extras[%T.ACTIVITY_CONTEXT] as %T",
+          CodegenPoetSupport.katanaCreationExtras,
+          fqcnOrGuess(fqcn),
+        )
+
+      fqcn == "android.app.Activity" ->
+        CodeBlock.of(
+          "extras[%T.ACTIVITY] as %T",
+          CodegenPoetSupport.katanaCreationExtras,
+          fqcnOrGuess(fqcn),
+        )
+
+      injectableByFqcn.containsKey(fqcn) ->
+        CodeBlock.of("provide%L(extras)", fqcn.substringAfterLast('.'))
+
+      else ->
+        CodeBlock.of(
+          "(extras[%T.COMPONENT] as %T).inject(%T::class)",
+          CodegenPoetSupport.katanaCreationExtras,
+          CodegenPoetSupport.katanaComponent,
+          fqcnOrGuess(fqcn),
+        )
+    }
+  }
+
+  private fun validateNoAliasCycles(
+    providerByReturnType: LinkedHashMap<BindingKey, ProviderEntry>
+  ) {
+    fun walk(start: BindingKey, current: BindingKey, seen: MutableSet<BindingKey>) {
+      val provider = providerByReturnType[current] ?: return
+      if (provider.kind != BindingKind.BINDS) return
+      val next = provider.aliasTarget ?: return
+      if (next == start || next in seen) {
+        val message = "[Katana] Detected @Binds alias cycle involving '${start.asStorageKey()}'."
+        logger.error(message)
+        throw KatanaProcessorException(message)
+      }
+      seen += next
+      walk(start, next, seen)
+    }
+
+    providerByReturnType.forEach { (key, value) ->
+      if (value.kind == BindingKind.BINDS) {
+        walk(start = key, current = key, seen = mutableSetOf(key))
+      }
+    }
+  }
+
+  private fun collectBindingEntries(modules: List<KSClassDeclaration>): List<BindingEntry> {
+    val entries = mutableListOf<BindingEntry>()
+    modules.forEach { module ->
+      val moduleScope = resolveModuleScope(module)
+      module.getDeclaredFunctions().forEach { function ->
+        val hasProvides = function.getAnnotationsByType("katana.Provides").any()
+        val hasBinds = function.getAnnotationsByType("katana.Binds").any()
+        if (!hasProvides && !hasBinds) return@forEach
+
+        if (hasProvides && hasBinds) {
+          val message =
+            "[Katana] Method '${module.qualifiedName?.asString()}.${function.simpleName.asString()}' cannot use both @Provides and @Binds."
+          logger.error(message, function)
+          throw KatanaProcessorException(message)
+        }
+
+        if (hasProvides) {
+          val returnType = function.returnType?.resolve()?.declaration?.qualifiedName?.asString()
+          if (returnType == null) {
+            val message =
+              "[Katana] Unresolved @Provides return type for '${module.qualifiedName?.asString()}.${function.simpleName.asString()}'."
+            logger.error(message, function)
+            throw KatanaProcessorException(message)
+          }
+          entries +=
+            BindingEntry(
+              key = BindingKey(returnType, findQualifier(function)),
+              function = function,
+              scope = resolveBindingScope(module, function, moduleScope),
+              kind = BindingKind.PROVIDES,
+            )
+          return@forEach
+        }
+
+        if (function.parameters.size != 1) {
+          val message =
+            "[Katana] @Binds method '${module.qualifiedName?.asString()}.${function.simpleName.asString()}' must declare exactly one parameter."
+          logger.error(message, function)
+          throw KatanaProcessorException(message)
+        }
+
+        val returnResolved = function.returnType?.resolve()
+        val returnType = returnResolved?.declaration?.qualifiedName?.asString()
+        val parameter = function.parameters.single()
+        val parameterResolved = parameter.type.resolve()
+        val parameterType = parameterResolved.declaration.qualifiedName?.asString()
+        if (
+          returnResolved == null ||
+            returnResolved.isError ||
+            returnType == null ||
+            parameterResolved.isError ||
+            parameterType == null
+        ) {
+          val message =
+            "[Katana] @Binds method '${module.qualifiedName?.asString()}.${function.simpleName.asString()}' has unresolved parameter or return type."
+          logger.error(message, function)
+          throw KatanaProcessorException(message)
+        }
+        if (!returnResolved.isAssignableFrom(parameterResolved)) {
+          val message =
+            "[Katana] @Binds method '${module.qualifiedName?.asString()}.${function.simpleName.asString()}' must bind assignable types. Parameter '$parameterType' is not assignable to return '$returnType'."
+          logger.error(message, function)
+          throw KatanaProcessorException(message)
+        }
+
+        entries +=
+          BindingEntry(
+            key = BindingKey(returnType, findQualifier(function)),
+            function = null,
+            scope = resolveBindingScope(module, function, moduleScope),
+            kind = BindingKind.BINDS,
+            aliasTarget = BindingKey(parameterType, findQualifier(parameter)),
+          )
+      }
+    }
+
+    return entries
+  }
+
+  private fun resolveModuleScope(module: KSClassDeclaration): BindingScope {
+    val installInAnnotations = module.getAnnotationsByType("katana.InstallIn").toList()
+    val hasSingleton = module.getAnnotationsByType("katana.Singleton").any()
+    val installInTargetDecl =
+      installInAnnotations
+        .firstOrNull()
+        ?.arguments
+        ?.firstOrNull { it.name?.asString() == "value" }
+        ?.value
+        ?.let { value ->
+          when (value) {
+            is com.google.devtools.ksp.symbol.KSType -> value.declaration.qualifiedName?.asString()
+            else -> value.toString()
+          }
+        }
+    val isInstallInSingleton = installInTargetDecl == "katana.SingletonComponent"
+
+    if (hasSingleton && installInAnnotations.isNotEmpty() && !isInstallInSingleton) {
+      val message =
+        "[Katana] @Singleton module '${module.qualifiedName?.asString()}' must be installed in SingletonComponent when @InstallIn is present."
+      logger.error(message, module)
+      throw KatanaProcessorException(message)
+    }
+
+    return if (isInstallInSingleton || hasSingleton) BindingScope.SINGLETON else BindingScope.SCREEN
+  }
+
+  private fun resolveBindingScope(
+    module: KSClassDeclaration,
+    function: KSFunctionDeclaration,
+    moduleScope: BindingScope,
+  ): BindingScope {
+    val functionHasSingleton = function.getAnnotationsByType("katana.Singleton").any()
+    val installInTargetDecl =
+      module
+        .getAnnotationsByType("katana.InstallIn")
+        .firstOrNull()
+        ?.arguments
+        ?.firstOrNull { it.name?.asString() == "value" }
+        ?.value
+        ?.let { value ->
+          when (value) {
+            is com.google.devtools.ksp.symbol.KSType -> value.declaration.qualifiedName?.asString()
+            else -> value.toString()
+          }
+        }
+    val hasInstallIn = module.getAnnotationsByType("katana.InstallIn").any()
+    val isInstallInSingleton = installInTargetDecl == "katana.SingletonComponent"
+
+    if (functionHasSingleton && hasInstallIn && !isInstallInSingleton) {
+      val message =
+        "[Katana] @Singleton binding '${module.qualifiedName?.asString()}.${function.simpleName.asString()}' cannot be installed in non-singleton component '${installInTargetDecl ?: "unknown"}'."
+      logger.error(message, function)
+      throw KatanaProcessorException(message)
+    }
+
+    return if (functionHasSingleton) BindingScope.SINGLETON else moduleScope
   }
 
   private fun buildCanProvideFunction(): FunSpec =
@@ -454,6 +638,7 @@ class FeatureSubcomponentGenerator(
     hasAndroidDependencies: Boolean,
     providerByReturnType: LinkedHashMap<BindingKey, ProviderEntry>,
     injectedClasses: List<KSClassDeclaration>,
+    injectableByFqcn: Map<String, KSClassDeclaration>,
   ): FunSpec {
     val builder =
       FunSpec.builder("provide")
@@ -507,11 +692,29 @@ class FeatureSubcomponentGenerator(
     }
 
     providerByReturnType.forEach { (key, value) ->
-      builder.addStatement(
-        "%S -> %N(extras)",
-        key.asStorageKey(),
-        value.function.simpleName.asString(),
-      )
+      when (value.kind) {
+        BindingKind.PROVIDES -> {
+          val functionName = value.function?.simpleName?.asString()
+          if (functionName != null) {
+            builder.addStatement("%S -> %N(extras)", key.asStorageKey(), functionName)
+          }
+        }
+
+        BindingKind.BINDS -> {
+          val aliasTarget = value.aliasTarget
+          if (aliasTarget != null) {
+            val expression =
+              resolveBindingAccess(
+                key = aliasTarget,
+                fallbackKey = BindingKey(aliasTarget.type, null),
+                ownerLabel = "@Binds '${key.asStorageKey()}'",
+                injectableByFqcn = injectableByFqcn,
+                providerByReturnType = providerByReturnType,
+              )
+            builder.addStatement("%S -> %L", key.asStorageKey(), expression)
+          }
+        }
+      }
     }
 
     injectedClasses.forEach { injected ->

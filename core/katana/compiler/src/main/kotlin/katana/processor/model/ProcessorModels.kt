@@ -19,8 +19,18 @@ data class BindingKey(val type: String, val qualifier: String?) {
   fun asStorageKey(): String = if (qualifier.isNullOrBlank()) type else "$type|$qualifier"
 }
 
-data class BindingEntry(val key: BindingKey, val scope: BindingScope) {
+data class BindingEntry(
+  val key: BindingKey,
+  val scope: BindingScope,
+  val kind: BindingKind,
+  val aliasTarget: BindingKey? = null,
+) {
   fun asStorageKey(): String = key.asStorageKey()
+}
+
+enum class BindingKind {
+  PROVIDES,
+  BINDS,
 }
 
 data class SubcomponentDescriptor(

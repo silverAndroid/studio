@@ -545,6 +545,49 @@ class ModuleAggregationTest {
   }
 
   @Test
+  fun `test binds validation failures`() {
+    val badBindsSource =
+      SourceFile.kotlin(
+        "BadBindsCode.kt",
+        """
+        package katana.binds
+        import katana.*
+
+        interface Api
+        class Impl
+
+        @Module
+        abstract class BadModule {
+          @Binds
+          abstract fun bindApi(first: Impl, second: Impl): Api
+        }
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(badBindsSource, hiltFakes, composeFakes)
+        inheritClassPath = true
+        jvmTarget = "11"
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertTrue(result.exitCode != KotlinCompilation.ExitCode.OK)
+    assertTrue(
+      outputStream.toString().contains("@Binds method") &&
+        outputStream.toString().contains("exactly one parameter"),
+      "Expected @Binds validation error. Actual: $outputStream",
+    )
+  }
+
+  @Test
   fun `test singleton mapping and scope conflicts`() {
     val singletonSource =
       SourceFile.kotlin(

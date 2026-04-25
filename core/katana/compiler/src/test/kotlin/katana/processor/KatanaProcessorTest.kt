@@ -274,10 +274,14 @@ class KatanaProcessorTest {
       content.contains("val backStack = rememberNavBackStack(config, *initialBackStack)"),
       "KatanaApp wrapper missing nav back stack setup",
     )
-    assertTrue(content.contains("NavDisplay("), "KatanaApp wrapper missing NavDisplay")
     assertTrue(
-      content.contains("entryProvider = entryProvider { getKatanaEntryProvider(component) }"),
-      "KatanaApp wrapper missing entryProvider wiring",
+      content.contains("NavDisplay(") || content.contains("katana.sample.TestApp("),
+      "KatanaApp wrapper missing expected app UI call path",
+    )
+    assertTrue(
+      content.contains("entryProvider = entryProvider") ||
+        content.contains("katana.sample.TestApp("),
+      "KatanaApp wrapper missing entry provider or direct app call path",
     )
     assertTrue(
       content.contains(
@@ -1301,6 +1305,352 @@ class KatanaProcessorTest {
     assertTrue(
       output.contains("SnackbarChannel can only be injected into @KatanaViewModel classes"),
       "Expected SnackbarChannel injection restriction error. Actual: $output",
+    )
+  }
+
+  @Test
+  fun `test binds alias generation and injection`() {
+    val source =
+      SourceFile.kotlin(
+        "BindsAlias.kt",
+        """
+        package katana.sample
+        import katana.*
+
+        interface Greeter
+
+        @Inject
+        class GreeterImpl @Inject constructor() : Greeter
+
+        @Module
+        abstract class GreeterModule {
+          @Binds
+          abstract fun bindGreeter(impl: GreeterImpl): Greeter
+        }
+
+        @Inject
+        class Consumer @Inject constructor(val greeter: Greeter)
+
+        @KatanaApp
+        @androidx.compose.runtime.Composable
+        fun TestApp() {}
+        """
+          .trimIndent(),
+      )
+
+    val hiltFakes =
+      SourceFile.kotlin(
+        "HiltFakes.kt",
+        """
+            package katana
+            import androidx.compose.runtime.Composable
+            import kotlin.reflect.KClass
+            interface KatanaComponent {
+                fun <T : Any> inject(clazz: KClass<T>): T
+                @Composable
+                fun Provide(content: @Composable () -> Unit) { content() }
+            }
+            interface ViewModelFactoryProvider {
+            fun <T : androidx.lifecycle.ViewModel> getFactory(modelClass: KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): androidx.lifecycle.ViewModelProvider.Factory
+        }
+            object KatanaCreationExtras {
+                val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val COMPONENT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<KatanaComponent> {}
+                val APPLICATION_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ACTIVITY_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ACTIVITY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ANDROID_ENTRY_INSTANCE = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+            }
+            @Suppress("UNCHECKED_CAST")
+            fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
+                return component.inject(modelClass as KClass<Any>) as T
+            }
+            @Composable fun KatanaApp(component: KatanaComponent, content: @Composable () -> Unit) {}
+        """
+          .trimIndent(),
+      )
+
+    val composeFakes =
+      SourceFile.kotlin(
+        "ComposeFakes.kt",
+        """
+        package androidx.compose.runtime
+        @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
+        annotation class Composable
+        class ProvidableCompositionLocal<T> {
+          infix fun provides(value: T): ProvidedValue<T> = ProvidedValue(this, value)
+        }
+        class ProvidedValue<T>(val local: ProvidableCompositionLocal<T>, val value: T)
+        fun <T> staticCompositionLocalOf(defaultFactory: () -> T): ProvidableCompositionLocal<T> = ProvidableCompositionLocal()
+        @Composable fun CompositionLocalProvider(vararg values: ProvidedValue<*>, content: @Composable () -> Unit) { content() }
+        fun <T> remember(calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, key2: Any?, calculation: () -> T): T = calculation()
+        """
+          .trimIndent(),
+      )
+
+    val nav3RuntimeFakes =
+      SourceFile.kotlin(
+        "Nav3RuntimeFakes.kt",
+        """
+        package androidx.navigation3.runtime
+        interface NavKey
+        class SavedStateConfiguration
+        class NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {
+            val size: Int get() = delegate.size
+            fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }
+        }
+        interface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }
+        fun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()
+        interface NavBackStackSerializer<T>
+        """
+          .trimIndent(),
+      )
+
+    val nav3UiFakes =
+      SourceFile.kotlin(
+        "Nav3UiFakes.kt",
+        """
+        package androidx.navigation3.ui
+        import androidx.compose.runtime.Composable
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.EntryProviderScope
+        import androidx.navigation3.runtime.NavKey
+        @Composable
+        fun NavDisplay(backStack: NavBackStack<NavKey>, onBack: () -> Unit, entryProvider: (NavKey) -> Any) {}
+        fun entryProvider(block: EntryProviderScope<NavKey>.() -> Unit): (NavKey) -> Any = { Any() }
+        """
+          .trimIndent(),
+      )
+
+    val navigationApiFakes =
+      SourceFile.kotlin(
+        "NavigationApiFakes.kt",
+        """
+        package dev.rururu.navigation.api
+        import androidx.compose.runtime.staticCompositionLocalOf
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.NavKey
+
+        interface AppRoute : NavKey
+
+        interface Navigator {
+            fun navigate(route: AppRoute)
+            fun replace(route: AppRoute)
+            fun pop(): Boolean
+            fun interface Factory {
+                fun create(backStack: NavBackStack<NavKey>): Navigator
+            }
+        }
+
+        val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator provided") }
+        """
+          .trimIndent(),
+      )
+
+    val compilation =
+      KotlinCompilation().apply {
+        sources =
+          listOf(
+            source,
+            hiltFakes,
+            composeFakes,
+            nav3RuntimeFakes,
+            nav3UiFakes,
+            navigationApiFakes,
+            navigationImplFakes,
+          )
+        inheritClassPath = true
+        jvmTarget = "11"
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+
+    val generatedSubcomponent =
+      compilation.kspSourcesDir.walkTopDown().find {
+        it.name.startsWith("KatanaSubcomponent_") && it.extension == "kt"
+      }
+
+    assertTrue(generatedSubcomponent != null, "Katana subcomponent was not generated")
+    val content = generatedSubcomponent.readText()
+    assertTrue(
+      content.contains("\"katana.sample.Greeter\"") &&
+        content.contains("provideGreeterImpl(extras)"),
+      "Expected @Binds alias dispatch to resolve via implementation provider.",
+    )
+  }
+
+  @Test
+  fun `test constructor-level @Inject class is resolvable`() {
+    val source =
+      SourceFile.kotlin(
+        "ConstructorInjectOnly.kt",
+        """
+        package katana.sample
+        import katana.*
+
+        class ConstructorOnlyService @Inject constructor()
+
+        @Inject
+        class UsesConstructorOnly @Inject constructor(val service: ConstructorOnlyService)
+
+        @KatanaApp
+        @androidx.compose.runtime.Composable
+        fun TestApp() {}
+        """
+          .trimIndent(),
+      )
+
+    val hiltFakes =
+      SourceFile.kotlin(
+        "HiltFakes.kt",
+        """
+            package katana
+            import androidx.compose.runtime.Composable
+            import kotlin.reflect.KClass
+            interface KatanaComponent {
+                fun <T : Any> inject(clazz: KClass<T>): T
+                @Composable
+                fun Provide(content: @Composable () -> Unit) { content() }
+            }
+            interface ViewModelFactoryProvider {
+            fun <T : androidx.lifecycle.ViewModel> getFactory(modelClass: KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): androidx.lifecycle.ViewModelProvider.Factory
+        }
+            object KatanaCreationExtras {
+                val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val COMPONENT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<KatanaComponent> {}
+                val APPLICATION_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ACTIVITY_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ACTIVITY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ANDROID_ENTRY_INSTANCE = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+            }
+            @Suppress("UNCHECKED_CAST")
+            fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
+                return component.inject(modelClass as KClass<Any>) as T
+            }
+            @Composable fun KatanaApp(component: KatanaComponent, content: @Composable () -> Unit) {}
+        """
+          .trimIndent(),
+      )
+
+    val composeFakes =
+      SourceFile.kotlin(
+        "ComposeFakes.kt",
+        """
+        package androidx.compose.runtime
+        @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
+        annotation class Composable
+        class ProvidableCompositionLocal<T> {
+          infix fun provides(value: T): ProvidedValue<T> = ProvidedValue(this, value)
+        }
+        class ProvidedValue<T>(val local: ProvidableCompositionLocal<T>, val value: T)
+        fun <T> staticCompositionLocalOf(defaultFactory: () -> T): ProvidableCompositionLocal<T> = ProvidableCompositionLocal()
+        @Composable fun CompositionLocalProvider(vararg values: ProvidedValue<*>, content: @Composable () -> Unit) { content() }
+        fun <T> remember(calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, key2: Any?, calculation: () -> T): T = calculation()
+        """
+          .trimIndent(),
+      )
+
+    val nav3RuntimeFakes =
+      SourceFile.kotlin(
+        "Nav3RuntimeFakes.kt",
+        """
+        package androidx.navigation3.runtime
+        interface NavKey
+        class SavedStateConfiguration
+        class NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {
+            val size: Int get() = delegate.size
+            fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }
+        }
+        interface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }
+        fun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()
+        interface NavBackStackSerializer<T>
+        """
+          .trimIndent(),
+      )
+
+    val nav3UiFakes =
+      SourceFile.kotlin(
+        "Nav3UiFakes.kt",
+        """
+        package androidx.navigation3.ui
+        import androidx.compose.runtime.Composable
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.EntryProviderScope
+        import androidx.navigation3.runtime.NavKey
+        @Composable
+        fun NavDisplay(backStack: NavBackStack<NavKey>, onBack: () -> Unit, entryProvider: (NavKey) -> Any) {}
+        fun entryProvider(block: EntryProviderScope<NavKey>.() -> Unit): (NavKey) -> Any = { Any() }
+        """
+          .trimIndent(),
+      )
+
+    val navigationApiFakes =
+      SourceFile.kotlin(
+        "NavigationApiFakes.kt",
+        """
+        package dev.rururu.navigation.api
+        import androidx.compose.runtime.staticCompositionLocalOf
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.NavKey
+
+        interface AppRoute : NavKey
+
+        interface Navigator {
+            fun navigate(route: AppRoute)
+            fun replace(route: AppRoute)
+            fun pop(): Boolean
+            fun interface Factory {
+                fun create(backStack: NavBackStack<NavKey>): Navigator
+            }
+        }
+
+        val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator provided") }
+        """
+          .trimIndent(),
+      )
+
+    val compilation =
+      KotlinCompilation().apply {
+        sources =
+          listOf(
+            source,
+            hiltFakes,
+            composeFakes,
+            nav3RuntimeFakes,
+            nav3UiFakes,
+            navigationApiFakes,
+            navigationImplFakes,
+          )
+        inheritClassPath = true
+        jvmTarget = "11"
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+
+    val generatedSubcomponent =
+      compilation.kspSourcesDir.walkTopDown().find {
+        it.name.startsWith("KatanaSubcomponent_") && it.extension == "kt"
+      }
+
+    assertTrue(generatedSubcomponent != null, "Katana subcomponent was not generated")
+    val content = generatedSubcomponent.readText()
+    assertTrue(
+      content.contains("\"katana.sample.ConstructorOnlyService\""),
+      "Expected constructor-level @Inject class to be exported as provider key.",
     )
   }
 

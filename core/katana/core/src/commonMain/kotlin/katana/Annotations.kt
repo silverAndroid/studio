@@ -32,6 +32,17 @@ annotation class Module
 @MustBeDocumented
 annotation class Provides
 
+/**
+ * Declares an alias binding in a [Module].
+ *
+ * The annotated function must have exactly one parameter whose type is assignable to the function
+ * return type. Katana binds by signature (return type <- parameter type).
+ */
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.BINARY)
+@MustBeDocumented
+annotation class Binds
+
 /** Specifies the component in which the annotated binding should be installed. */
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.BINARY)
