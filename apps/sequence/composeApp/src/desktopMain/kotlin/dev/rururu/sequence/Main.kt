@@ -23,24 +23,15 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import androidx.lifecycle.ViewModel
-import dev.rururu.sequence.ai.OllamaService
-import dev.rururu.sequence.git.GitService
+import dev.rururu.sequence.ui.SequenceViewModel
 import dev.rururu.sequence.ui.ThreePaneScaffold
-import katana.Inject
 import katana.KatanaApp
-import katana.KatanaViewModel
 import katana.generated.Katana_SequenceApp
 import katana.katanaViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-@KatanaViewModel
-class SequenceViewModel
-@Inject
-constructor(val gitService: GitService, val ollamaService: OllamaService) : ViewModel()
 
 @KatanaApp
 @Composable
