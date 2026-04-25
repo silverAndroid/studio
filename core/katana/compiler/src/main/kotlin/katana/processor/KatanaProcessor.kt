@@ -23,6 +23,7 @@ import katana.processor.model.KatanaAppModel
 import katana.processor.model.KatanaAppParameter
 import katana.processor.model.SubcomponentDescriptor
 import katana.processor.symbols.ScreenCollector
+import katana.processor.util.getAnnotationsByType
 import katana.processor.validation.GraphValidator
 
 class KatanaProcessor(
@@ -44,11 +45,23 @@ class KatanaProcessor(
         .filter { it.validate() }
         .toList()
 
-    val injectedClasses =
+    val injectedClassCandidates =
       resolver
         .getSymbolsWithAnnotation("katana.Inject")
-        .filterIsInstance<KSClassDeclaration>()
+        .mapNotNull { symbol ->
+          when {
+            symbol is KSClassDeclaration -> symbol
+
+            symbol is KSFunctionDeclaration &&
+              symbol.simpleName.asString() == "<init>" &&
+              symbol.getAnnotationsByType("katana.Inject").any() ->
+              symbol.parentDeclaration as? KSClassDeclaration
+
+            else -> null
+          }
+        }
         .filter { it.validate() }
+        .distinctBy { it.qualifiedName?.asString() ?: it.simpleName.asString() }
         .toList()
 
     val viewModels =
@@ -57,6 +70,10 @@ class KatanaProcessor(
         .filterIsInstance<KSClassDeclaration>()
         .filter { it.validate() }
         .toList()
+
+    val viewModelQualifiedNames = viewModels.mapNotNull { it.qualifiedName?.asString() }.toSet()
+    val injectedClasses =
+      injectedClassCandidates.filterNot { it.qualifiedName?.asString() in viewModelQualifiedNames }
 
     val screens =
       resolver.getSymbolsWithAnnotation("katana.Screen").filter { it.validate() }.toList()
@@ -87,6 +104,7 @@ class KatanaProcessor(
       modules,
       injectedClasses,
       viewModels,
+      localBindings,
       localProviderKeys,
       externalProviderKeys,
       localScreens,
