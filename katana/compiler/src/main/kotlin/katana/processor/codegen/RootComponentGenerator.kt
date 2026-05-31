@@ -196,9 +196,7 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
         ClassName("kotlin", "Function0").parameterizedBy(TypeVariableName("T")),
       )
       .returns(TypeVariableName("T"))
-      .addCode(
-        "return singletonInstances.getOrPut(key) { create() } as T\n"
-      )
+      .addCode("return singletonInstances.getOrPut(key) { create() } as T\n")
       .build()
 
   private fun buildRegisterEntriesFunction(): FunSpec =

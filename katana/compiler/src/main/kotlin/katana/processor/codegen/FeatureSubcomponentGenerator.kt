@@ -90,15 +90,14 @@ class FeatureSubcomponentGenerator(
           key.type == "android.content.Context" || key.type == "android.app.Activity"
         }
 
-    fun String.toSimpleKey(): String {
-      return if (contains('|')) {
+    fun String.toSimpleKey(): String =
+      if (contains('|')) {
         val type = substringBefore('|')
         val qualifier = substringAfter('|')
         "${type.substringAfterLast('.')}|$qualifier"
       } else {
         substringAfterLast('.')
       }
-    }
 
     val providerKeys =
       (providerByReturnType.keys.map { it.asStorageKey() } +
@@ -116,7 +115,9 @@ class FeatureSubcomponentGenerator(
         .flatMap { listOf(it, it.toSimpleKey()) }
         .distinct()
         .sorted()
-    val viewModelKeys = viewModels.mapNotNull { it.qualifiedName?.asString() }
+    val viewModelKeys =
+      viewModels
+        .mapNotNull { it.qualifiedName?.asString() }
         .flatMap { listOf(it, it.substringAfterLast('.')) }
         .distinct()
         .sorted()
@@ -663,15 +664,14 @@ class FeatureSubcomponentGenerator(
         .returns(ANY)
         .beginControlFlow("return when (typeKey)")
 
-    fun String.toSimpleKey(): String {
-      return if (contains('|')) {
+    fun String.toSimpleKey(): String =
+      if (contains('|')) {
         val type = substringBefore('|')
         val qualifier = substringAfter('|')
         "${type.substringAfterLast('.')}|$qualifier"
       } else {
         substringAfterLast('.')
       }
-    }
 
     if (hasAndroidDependencies) {
       if (
@@ -752,7 +752,12 @@ class FeatureSubcomponentGenerator(
       val key =
         injected.qualifiedName?.asString()?.let { BindingKey(it, null).asStorageKey() }
           ?: return@forEach
-      builder.addStatement("%S, %S -> provide%L(extras)", key, key.toSimpleKey(), injected.simpleName.asString())
+      builder.addStatement(
+        "%S, %S -> provide%L(extras)",
+        key,
+        key.toSimpleKey(),
+        injected.simpleName.asString(),
+      )
     }
 
     builder.addStatement(

@@ -84,11 +84,12 @@ class MetadataSupport(
         val existing =
           descriptors.find { it.subcomponentQualifiedName == descriptor.subcomponentQualifiedName }
         if (existing != null) {
-          if (existing.sourceModuleId != descriptor.sourceModuleId ||
-            existing.exportedProviderKeys != descriptor.exportedProviderKeys ||
-            existing.singletonProviderKeys != descriptor.singletonProviderKeys ||
-            existing.exportedViewModelKeys != descriptor.exportedViewModelKeys ||
-            existing.screens != descriptor.screens
+          if (
+            existing.sourceModuleId != descriptor.sourceModuleId ||
+              existing.exportedProviderKeys != descriptor.exportedProviderKeys ||
+              existing.singletonProviderKeys != descriptor.singletonProviderKeys ||
+              existing.exportedViewModelKeys != descriptor.exportedViewModelKeys ||
+              existing.screens != descriptor.screens
           ) {
             onAggregationError(
               "[Katana] Duplicate subcomponent descriptor '${descriptor.subcomponentQualifiedName}' from '${existing.sourceMetadata}' and '${descriptor.sourceMetadata}'."
@@ -170,7 +171,9 @@ class MetadataSupport(
             moduleDir.isDirectory && moduleDir.resolve("build/generated/ksp").exists()
           }
           .forEach { moduleDir ->
-            if (currentModuleDir != null && moduleDir.canonicalPath == currentModuleDir.canonicalPath) {
+            if (
+              currentModuleDir != null && moduleDir.canonicalPath == currentModuleDir.canonicalPath
+            ) {
               return@forEach
             }
             val candidates =
