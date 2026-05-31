@@ -239,7 +239,6 @@ class GraphValidator(private val logger: KSPLogger) {
 
     val restrictedTypes =
       listOf(
-        RestrictedType("dev.rururu.navigation.api.Navigator", "Navigator"),
         RestrictedType("dev.rururu.snackbar.api.SnackbarChannel", "SnackbarChannel"),
       )
 
@@ -308,8 +307,7 @@ class GraphValidator(private val logger: KSPLogger) {
         val qualifiedKey = BindingKey(qualified, paramQualifier)
         val fallbackKey = BindingKey(qualified, null)
         val isNavigatorDependencyWithoutBinding =
-          allowNavigatorDependencyWithoutBinding &&
-            qualified == "dev.rururu.navigation.api.Navigator" &&
+          qualified == "apps.totem.core.navigation.api.Navigator" &&
             paramQualifier == null
         if (
           !providedTypes.contains(qualifiedKey) &&

@@ -66,7 +66,11 @@ class MetadataSupport(
 
     resources.forEach { url ->
       val source = url.toString()
-      val content = url.readText()
+      val content = runCatching { url.readText() }.getOrNull()
+      if (content == null) {
+        logger.warn("[Katana] Skipped missing or unreadable metadata file: $source")
+        return@forEach
+      }
       val decoded =
         runCatching { json.decodeFromString(MetadataDocument.serializer(), content) }
           .getOrElse {
@@ -80,9 +84,16 @@ class MetadataSupport(
         val existing =
           descriptors.find { it.subcomponentQualifiedName == descriptor.subcomponentQualifiedName }
         if (existing != null) {
-          onAggregationError(
-            "[Katana] Duplicate subcomponent descriptor '${descriptor.subcomponentQualifiedName}' from '${existing.sourceMetadata}' and '${descriptor.sourceMetadata}'."
-          )
+          if (existing.sourceModuleId != descriptor.sourceModuleId ||
+            existing.exportedProviderKeys != descriptor.exportedProviderKeys ||
+            existing.singletonProviderKeys != descriptor.singletonProviderKeys ||
+            existing.exportedViewModelKeys != descriptor.exportedViewModelKeys ||
+            existing.screens != descriptor.screens
+          ) {
+            onAggregationError(
+              "[Katana] Duplicate subcomponent descriptor '${descriptor.subcomponentQualifiedName}' from '${existing.sourceMetadata}' and '${descriptor.sourceMetadata}'."
+            )
+          }
         } else {
           descriptors += descriptor
         }
@@ -121,12 +132,14 @@ class MetadataSupport(
   private fun discoverConventionalMetadataFiles(resolver: Resolver): List<File> {
     val roots = linkedSetOf<File>()
 
+    var currentModuleDir: File? = null
     val firstPath = pickSourceFilePath(resolver).orEmpty()
     if (firstPath.isNotBlank()) {
       val marker = "/src/"
       val idx = firstPath.indexOf(marker)
       if (idx > 0) {
         val moduleDir = File(firstPath.substring(0, idx))
+        currentModuleDir = moduleDir
         var cursor: File? = moduleDir
         repeat(5) {
           if (cursor != null) {
@@ -157,6 +170,9 @@ class MetadataSupport(
             moduleDir.isDirectory && moduleDir.resolve("build/generated/ksp").exists()
           }
           .forEach { moduleDir ->
+            if (currentModuleDir != null && moduleDir.canonicalPath == currentModuleDir.canonicalPath) {
+              return@forEach
+            }
             val candidates =
               listOf(
                 moduleDir.resolve(

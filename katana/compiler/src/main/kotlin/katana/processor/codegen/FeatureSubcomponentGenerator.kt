@@ -90,11 +90,22 @@ class FeatureSubcomponentGenerator(
           key.type == "android.content.Context" || key.type == "android.app.Activity"
         }
 
+    fun String.toSimpleKey(): String {
+      return if (contains('|')) {
+        val type = substringBefore('|')
+        val qualifier = substringAfter('|')
+        "${type.substringAfterLast('.')}|$qualifier"
+      } else {
+        substringAfterLast('.')
+      }
+    }
+
     val providerKeys =
       (providerByReturnType.keys.map { it.asStorageKey() } +
           injectedClasses.mapNotNull {
             it.qualifiedName?.asString()?.let { type -> BindingKey(type, null).asStorageKey() }
           })
+        .flatMap { listOf(it, it.toSimpleKey()) }
         .distinct()
         .sorted()
     val singletonProviderKeys =
@@ -102,9 +113,13 @@ class FeatureSubcomponentGenerator(
         .filterValues { it.scope == BindingScope.SINGLETON }
         .keys
         .map { it.asStorageKey() }
+        .flatMap { listOf(it, it.toSimpleKey()) }
         .distinct()
         .sorted()
-    val viewModelKeys = viewModels.mapNotNull { it.qualifiedName?.asString() }.distinct().sorted()
+    val viewModelKeys = viewModels.mapNotNull { it.qualifiedName?.asString() }
+        .flatMap { listOf(it, it.substringAfterLast('.')) }
+        .distinct()
+        .sorted()
 
     val fileSpec =
       FileSpec.builder(packageName, className)
@@ -648,6 +663,16 @@ class FeatureSubcomponentGenerator(
         .returns(ANY)
         .beginControlFlow("return when (typeKey)")
 
+    fun String.toSimpleKey(): String {
+      return if (contains('|')) {
+        val type = substringBefore('|')
+        val qualifier = substringAfter('|')
+        "${type.substringAfterLast('.')}|$qualifier"
+      } else {
+        substringAfterLast('.')
+      }
+    }
+
     if (hasAndroidDependencies) {
       if (
         !providerByReturnType.containsKey(
@@ -655,8 +680,9 @@ class FeatureSubcomponentGenerator(
         )
       ) {
         builder.addStatement(
-          "%S -> extras[%T.APPLICATION_CONTEXT] as %T",
+          "%S, %S -> extras[%T.APPLICATION_CONTEXT] as %T",
           "android.content.Context|katana.ApplicationContext",
+          "Context|katana.ApplicationContext",
           CodegenPoetSupport.katanaCreationExtras,
           ANY,
         )
@@ -667,24 +693,27 @@ class FeatureSubcomponentGenerator(
         )
       ) {
         builder.addStatement(
-          "%S -> extras[%T.ACTIVITY_CONTEXT] as %T",
+          "%S, %S -> extras[%T.ACTIVITY_CONTEXT] as %T",
           "android.content.Context|katana.ActivityContext",
+          "Context|katana.ActivityContext",
           CodegenPoetSupport.katanaCreationExtras,
           ANY,
         )
       }
       if (!providerByReturnType.containsKey(BindingKey("android.content.Context", null))) {
         builder.addStatement(
-          "%S -> extras[%T.APPLICATION_CONTEXT] as %T",
+          "%S, %S -> extras[%T.APPLICATION_CONTEXT] as %T",
           "android.content.Context",
+          "Context",
           CodegenPoetSupport.katanaCreationExtras,
           ANY,
         )
       }
       if (!providerByReturnType.containsKey(BindingKey("android.app.Activity", null))) {
         builder.addStatement(
-          "%S -> extras[%T.ACTIVITY] as %T",
+          "%S, %S -> extras[%T.ACTIVITY] as %T",
           "android.app.Activity",
+          "Activity",
           CodegenPoetSupport.katanaCreationExtras,
           ANY,
         )
@@ -692,11 +721,13 @@ class FeatureSubcomponentGenerator(
     }
 
     providerByReturnType.forEach { (key, value) ->
+      val keyStr = key.asStorageKey()
+      val simpleKeyStr = keyStr.toSimpleKey()
       when (value.kind) {
         BindingKind.PROVIDES -> {
           val functionName = value.function?.simpleName?.asString()
           if (functionName != null) {
-            builder.addStatement("%S -> %N(extras)", key.asStorageKey(), functionName)
+            builder.addStatement("%S, %S -> %N(extras)", keyStr, simpleKeyStr, functionName)
           }
         }
 
@@ -711,7 +742,7 @@ class FeatureSubcomponentGenerator(
                 injectableByFqcn = injectableByFqcn,
                 providerByReturnType = providerByReturnType,
               )
-            builder.addStatement("%S -> %L", key.asStorageKey(), expression)
+            builder.addStatement("%S, %S -> %L", keyStr, simpleKeyStr, expression)
           }
         }
       }
@@ -721,7 +752,7 @@ class FeatureSubcomponentGenerator(
       val key =
         injected.qualifiedName?.asString()?.let { BindingKey(it, null).asStorageKey() }
           ?: return@forEach
-      builder.addStatement("%S -> provide%L(extras)", key, injected.simpleName.asString())
+      builder.addStatement("%S, %S -> provide%L(extras)", key, key.toSimpleKey(), injected.simpleName.asString())
     }
 
     builder.addStatement(
@@ -757,7 +788,7 @@ class FeatureSubcomponentGenerator(
       val key = vm.qualifiedName?.asString() ?: return@forEach
       val simple = vm.simpleName.asString()
 
-      builder.addCode("%S -> object : %T {\n", key, factoryType)
+      builder.addCode("%S, %S -> object : %T {\n", key, key.substringAfterLast('.'), factoryType)
       builder.addCode("  @Suppress(\"UNCHECKED_CAST\")\n")
       builder.addCode(
         "  override fun <T : %T> create(modelClass: %T<T>, creationExtras: %T): T {\n",

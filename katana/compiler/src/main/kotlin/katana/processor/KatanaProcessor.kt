@@ -298,15 +298,15 @@ class KatanaProcessor(
   private fun hasNavigationNavigatorSymbols(resolver: Resolver): Boolean {
     val navigatorClass =
       resolver.getClassDeclarationByName(
-        resolver.getKSNameFromString("dev.rururu.navigation.api.Navigator")
+        resolver.getKSNameFromString("apps.totem.core.navigation.api.Navigator")
       )
     val appRouteClass =
       resolver.getClassDeclarationByName(
-        resolver.getKSNameFromString("dev.rururu.navigation.api.AppRoute")
+        resolver.getKSNameFromString("apps.totem.core.navigation.api.AppRoute")
       )
     val navigatorHolderClass =
       resolver.getClassDeclarationByName(
-        resolver.getKSNameFromString("dev.rururu.navigation.impl.NavigatorRuntimeHolder")
+        resolver.getKSNameFromString("apps.totem.core.navigation.impl.NavigatorRuntimeHolder")
       )
     return navigatorClass != null && appRouteClass != null && navigatorHolderClass != null
   }

@@ -44,9 +44,9 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
         .addImport("kotlinx.serialization.modules", "polymorphic")
         .apply {
           if (supportsNavigatorProvision) {
-            addImport("dev.rururu.navigation.api", "LocalNavigator")
-            addImport("dev.rururu.navigation.api", "Navigator")
-            addImport("dev.rururu.navigation.impl", "NavigatorRuntimeHolder")
+            addImport("apps.totem.core.navigation.api", "LocalNavigator")
+            addImport("apps.totem.core.navigation.api", "Navigator")
+            addImport("apps.totem.core.navigation.impl", "NavigatorRuntimeHolder")
           }
         }
         .addType(buildRootType(componentClass, descriptors))
@@ -197,7 +197,7 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
       )
       .returns(TypeVariableName("T"))
       .addCode(
-        "return synchronized(singletonInstances) { singletonInstances.getOrPut(key) { create() } as T }\n"
+        "return singletonInstances.getOrPut(key) { create() } as T\n"
       )
       .build()
 
@@ -224,7 +224,7 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
       .returns(TypeVariableName("T"))
       .addCode(
         """
-        val key = clazz.qualifiedName ?: error("Cannot inject unnamed class: ${'$'}{clazz}")
+        val key = clazz.simpleName ?: error("Cannot inject unnamed class: ${'$'}{clazz}")
         val owner = subcomponents.firstOrNull { it.canProvide(key) }
             ?: error("Unknown dependency class: ${'$'}{key}")
         return if (owner.isSingleton(key) || key in singletonProviderKeys) {
@@ -249,7 +249,7 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
       .returns(CodegenPoetSupport.viewModelProvider.nestedClass("Factory"))
       .addCode(
         """
-        val key = modelClass.qualifiedName ?: error("Cannot create unnamed ViewModel: ${'$'}{modelClass}")
+        val key = modelClass.simpleName ?: error("Cannot create unnamed ViewModel: ${'$'}{modelClass}")
         val owner = subcomponents.firstOrNull { it.canCreateViewModel(key) }
             ?: error("Unknown ViewModel class: ${'$'}{key}")
         return owner.getFactory(key, componentExtras(extras))

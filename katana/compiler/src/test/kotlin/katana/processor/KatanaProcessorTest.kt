@@ -20,7 +20,7 @@ class KatanaProcessorTest {
     SourceFile.kotlin(
       "NavigationApiTypeFakes.kt",
       """
-      package dev.rururu.navigation.api
+      package apps.totem.core.navigation.api
 
       interface AppRoute
 
@@ -37,8 +37,8 @@ class KatanaProcessorTest {
     SourceFile.kotlin(
       "NavigationImplFakes.kt",
       """
-      package dev.rururu.navigation.impl
-      import dev.rururu.navigation.api.Navigator
+      package apps.totem.core.navigation.impl
+      import apps.totem.core.navigation.api.Navigator
 
       object NavigatorRuntimeHolder {
         fun publish(navigator: Navigator) = Unit
@@ -177,7 +177,7 @@ class KatanaProcessorTest {
       SourceFile.kotlin(
         "NavigationApiFakes.kt",
         """
-        package dev.rururu.navigation.api
+        package apps.totem.core.navigation.api
         import androidx.compose.runtime.staticCompositionLocalOf
         import androidx.navigation3.runtime.NavBackStack
         import androidx.navigation3.runtime.NavKey
@@ -413,7 +413,7 @@ class KatanaProcessorTest {
       SourceFile.kotlin(
         "NavigationApiFakes.kt",
         """
-        package dev.rururu.navigation.api
+        package apps.totem.core.navigation.api
         import androidx.compose.runtime.staticCompositionLocalOf
         import androidx.navigation3.runtime.NavBackStack
         import androidx.navigation3.runtime.NavKey
@@ -610,7 +610,7 @@ class KatanaProcessorTest {
       SourceFile.kotlin(
         "NavigationApiFakes.kt",
         """
-        package dev.rururu.navigation.api
+        package apps.totem.core.navigation.api
         import androidx.compose.runtime.staticCompositionLocalOf
         import androidx.navigation3.runtime.NavBackStack
         import androidx.navigation3.runtime.NavKey
@@ -825,7 +825,7 @@ class KatanaProcessorTest {
       SourceFile.kotlin(
         "NavigationApiFakes.kt",
         """
-        package dev.rururu.navigation.api
+        package apps.totem.core.navigation.api
         import androidx.compose.runtime.staticCompositionLocalOf
         import androidx.navigation3.runtime.NavBackStack
         import androidx.navigation3.runtime.NavKey
@@ -1013,15 +1013,15 @@ class KatanaProcessorTest {
         """
         package katana.sample
         import katana.*
-        import dev.rururu.navigation.api.Navigator
+        import apps.totem.core.navigation.api.Navigator
 
         @Module
         object NavigatorModule {
           @Provides
           fun provideNavigator(): Navigator =
             object : Navigator {
-              override fun navigate(route: dev.rururu.navigation.api.AppRoute) = Unit
-              override fun replace(route: dev.rururu.navigation.api.AppRoute) = Unit
+              override fun navigate(route: apps.totem.core.navigation.api.AppRoute) = Unit
+              override fun replace(route: apps.totem.core.navigation.api.AppRoute) = Unit
               override fun pop(): Boolean = true
             }
         }
@@ -1049,14 +1049,14 @@ class KatanaProcessorTest {
   }
 
   @Test
-  fun `test navigator injection is rejected for non viewmodel inject class`() {
+  fun `test navigator injection is allowed for non viewmodel inject class`() {
     val source =
       SourceFile.kotlin(
         "NavigatorInInjectClass.kt",
         """
         package katana.sample
         import katana.*
-        import dev.rururu.navigation.api.Navigator
+        import apps.totem.core.navigation.api.Navigator
 
         @Inject
         class BadService @Inject constructor(val navigator: Navigator)
@@ -1077,12 +1077,7 @@ class KatanaProcessorTest {
       }
 
     val result = compilation.compile()
-    assertTrue(result.exitCode != KotlinCompilation.ExitCode.OK)
-    val output = outputStream.toString()
-    assertTrue(
-      output.contains("Navigator can only be injected into @KatanaViewModel classes"),
-      "Expected Navigator injection restriction error. Actual: $output",
-    )
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, outputStream.toString())
   }
 
   @Test
@@ -1093,7 +1088,7 @@ class KatanaProcessorTest {
         """
         package katana.sample
         import katana.*
-        import dev.rururu.navigation.api.Navigator
+        import apps.totem.core.navigation.api.Navigator
 
         @KatanaAndroidEntryPoint
         class FakeActivity {
@@ -1120,14 +1115,14 @@ class KatanaProcessorTest {
   }
 
   @Test
-  fun `test navigator injection is rejected for module provides parameter`() {
+  fun `test navigator injection is allowed for module provides parameter`() {
     val source =
       SourceFile.kotlin(
         "NavigatorInModuleParam.kt",
         """
         package katana.sample
         import katana.*
-        import dev.rururu.navigation.api.Navigator
+        import apps.totem.core.navigation.api.Navigator
 
         @Module
         object BadModule {
@@ -1151,12 +1146,7 @@ class KatanaProcessorTest {
       }
 
     val result = compilation.compile()
-    assertTrue(result.exitCode != KotlinCompilation.ExitCode.OK)
-    val output = outputStream.toString()
-    assertTrue(
-      output.contains("Navigator can only be injected into @KatanaViewModel classes"),
-      "Expected Navigator injection restriction error. Actual: $output",
-    )
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, outputStream.toString())
   }
 
   @Test
@@ -1428,7 +1418,7 @@ class KatanaProcessorTest {
       SourceFile.kotlin(
         "NavigationApiFakes.kt",
         """
-        package dev.rururu.navigation.api
+        package apps.totem.core.navigation.api
         import androidx.compose.runtime.staticCompositionLocalOf
         import androidx.navigation3.runtime.NavBackStack
         import androidx.navigation3.runtime.NavKey
@@ -1597,7 +1587,7 @@ class KatanaProcessorTest {
       SourceFile.kotlin(
         "NavigationApiFakes.kt",
         """
-        package dev.rururu.navigation.api
+        package apps.totem.core.navigation.api
         import androidx.compose.runtime.staticCompositionLocalOf
         import androidx.navigation3.runtime.NavBackStack
         import androidx.navigation3.runtime.NavKey

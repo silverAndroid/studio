@@ -16,8 +16,8 @@ class NavigationBoilerplateTest {
     SourceFile.kotlin(
       "NavigationImplFakes.kt",
       """
-      package dev.rururu.navigation.impl
-      import dev.rururu.navigation.api.Navigator
+      package apps.totem.core.navigation.impl
+      import apps.totem.core.navigation.api.Navigator
 
       object NavigatorRuntimeHolder {
         fun publish(navigator: Navigator) = Unit
@@ -173,7 +173,7 @@ class NavigationBoilerplateTest {
       SourceFile.kotlin(
         "NavigationApiFakes.kt",
         """
-        package dev.rururu.navigation.api
+        package apps.totem.core.navigation.api
         import androidx.compose.runtime.staticCompositionLocalOf
         import androidx.navigation3.runtime.NavBackStack
         import androidx.navigation3.runtime.NavKey
