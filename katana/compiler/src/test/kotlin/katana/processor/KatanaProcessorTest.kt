@@ -1477,6 +1477,60 @@ class KatanaProcessorTest {
   }
 
   @Test
+  fun `test value class provider can satisfy constructor injection`() {
+    val source =
+      SourceFile.kotlin(
+        "ValueClassInjection.kt",
+        """
+        package katana.sample
+        import katana.*
+
+        @JvmInline
+        value class BaseUrl(val url: String)
+
+        @Module
+        object NetworkModule {
+          @Provides
+          fun provideBaseUrl(): BaseUrl = BaseUrl("https://api.example.com")
+        }
+
+        @Inject
+        class ApiClient @Inject constructor(val baseUrl: BaseUrl)
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(source, navigationApiTypeFakes, navigationImplFakes)
+        inheritClassPath = true
+        jvmTarget = "11"
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, outputStream.toString())
+
+    val generatedSubcomponent =
+      compilation.kspSourcesDir.walkTopDown().find {
+        it.name.startsWith("KatanaSubcomponent_") && it.extension == "kt"
+      }
+
+    assertTrue(generatedSubcomponent != null, "Katana subcomponent was not generated")
+    val content = generatedSubcomponent.readText()
+    assertTrue(
+      content.contains("\"katana.sample.BaseUrl\"") &&
+        content.contains("ApiClient(provideBaseUrl(extras))"),
+      "Expected value class provider key to satisfy ApiClient constructor injection.",
+    )
+  }
+
+  @Test
   fun `test constructor-level @Inject class is resolvable`() {
     val source =
       SourceFile.kotlin(
