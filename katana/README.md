@@ -4,23 +4,26 @@ Katana is an experimental Hilt-inspired dependency injection toolkit for Kotlin 
 
 ## What it provides
 
-- Hilt-style annotations such as `@Inject`, `@Module`, `@Provides`, `@InstallIn`
-- Compose-first runtime APIs like `katanaInject()` and `katanaViewModel()`
-- KSP-based code generation via `katana-processor`
-- Navigation 3 screen wiring via `@Screen`
+- Hilt-style annotations such as `@Inject`, `@Module`, `@Provides`, `@InstallIn`.
+- Compose-first runtime APIs like `katanaInject()` and `katanaViewModel()`.
+- KSP-based code generation via the Katana compiler module.
+- Navigation 3 screen wiring via `@Screen`.
 
 ## Modules
 
-- `katana-core`: Public annotations and runtime APIs
-- `katana-processor`: KSP processor that validates graphs and generates component code
-- `library`: Example KMP library module consuming Katana
-- `sample`: Compose Multiplatform sample app showing usage patterns
+Only `:katana:core` and `:katana:compiler` are currently included in the root build.
+
+- `core/`: public annotations and runtime APIs.
+- `compiler/`: KSP processor that validates graphs and generates component code.
+- `library/`: example KMP library module; reference material unless included in `settings.gradle.kts`.
+- `sample/`: Compose Multiplatform sample app showing usage patterns; reference material unless included in `settings.gradle.kts`.
+- `conductor/`: planning and design material.
 
 ## Quick start
 
 ### 1) Add modules/dependencies
 
-Use `katana-core` in common code and wire KSP to `katana-processor` for each target.
+Use `:katana:core` in common code and wire KSP to `:katana:compiler` for each target that needs generated Katana code.
 
 ### 2) Define modules and dependencies
 
@@ -59,6 +62,15 @@ fun homeScreen(viewModel: HomeViewModel) {
 @Composable
 fun app() {}
 ```
+
+## Useful checks
+
+```bash
+./gradlew :katana:compiler:test
+./gradlew :katana:core:allTests
+```
+
+Verify current task paths against the root `settings.gradle.kts` before adding or documenting new Katana modules.
 
 ## Docs
 

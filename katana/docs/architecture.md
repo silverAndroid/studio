@@ -7,48 +7,50 @@ This page explains how Katana turns source annotations into runtime DI behavior.
 ```mermaid
 flowchart LR
   devCode[DeveloperCode]
-  coreApi[katana-coreAnnotationsAndRuntime]
-  processor[katana-processorKSP]
+  coreApi[KatanaCoreAnnotationsAndRuntime]
+  compiler[KatanaCompilerKSP]
   metadata[MetadataAggregationMETA_INF]
   generated[GeneratedKatanaComponent]
   appRuntime[ComposeRuntimeAndNavigation3]
 
   devCode --> coreApi
-  devCode --> processor
-  processor --> metadata
-  processor --> generated
+  devCode --> compiler
+  compiler --> metadata
+  compiler --> generated
   generated --> appRuntime
   coreApi --> appRuntime
 ```
 
 ## Components
 
-- `katana-core`
-  - Annotation definitions
-  - Compose runtime APIs (`katanaInject`, `katanaViewModel`)
-  - `KatanaComponent` abstraction and composition local
+- `:katana:core`
+  - Annotation definitions.
+  - Compose runtime APIs (`katanaInject`, `katanaViewModel`).
+  - `KatanaComponent` abstraction and composition local.
 
-- `katana-processor`
-  - KSP symbol scanning for annotations
-  - Graph validation and diagnostics
-  - Generated `katana.generated.KatanaComponent`
-  - Metadata generation/aggregation for multi-module support
+- `:katana:compiler`
+  - KSP symbol scanning for annotations.
+  - Graph validation and diagnostics.
+  - Generated `katana.generated.KatanaComponent` code.
+  - Metadata generation/aggregation for multi-module support.
 
 - Generated code
-  - Factory/provider methods
-  - runtime `inject(clazz)` dispatch
-  - ViewModel factory dispatch
-  - Navigation 3 entry provider helpers
-  - `@KatanaApp` wrapper composable generation
+  - Factory/provider methods.
+  - Runtime `inject(clazz)` dispatch.
+  - ViewModel factory dispatch.
+  - Navigation 3 entry provider helpers.
+  - `@KatanaApp` wrapper composable generation.
 
-## Validation rules implemented by processor
+Only `:katana:core` and `:katana:compiler` are currently included in the root build. Check `settings.gradle.kts` before using task paths for any other Katana directories.
 
-The processor enforces:
+## Validation rules implemented by compiler
 
-- no unresolved dependencies in constructor graph
-- `@KatanaViewModel` inheritance and constructor constraints
-- screen-to-viewmodel resolution validity
-- duplicate/collision checks for multi-module metadata aggregation
+The compiler enforces:
+
+- no unresolved dependencies in constructor graph.
+- `@KatanaViewModel` inheritance and constructor constraints.
+- screen-to-viewmodel resolution validity.
+- duplicate/collision checks for multi-module metadata aggregation.
 
 ## Runtime model
 
@@ -60,7 +62,7 @@ The processor enforces:
 
 ## Design goals
 
-- compile-time DI validation
-- no reflection-heavy runtime graph resolution
-- multiplatform-friendly API surface
-- compose-first developer experience
+- Compile-time DI validation.
+- No reflection-heavy runtime graph resolution.
+- Multiplatform-friendly API surface.
+- Compose-first developer experience.

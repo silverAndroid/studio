@@ -4,18 +4,18 @@ This guide helps you set up Katana in a Kotlin Multiplatform project.
 
 ## Prerequisites
 
-- Kotlin Multiplatform project
-- KSP enabled
-- Compose Multiplatform + Lifecycle ViewModel usage (for ViewModel APIs)
+- Kotlin Multiplatform project.
+- KSP enabled.
+- Compose Multiplatform + Lifecycle ViewModel usage for ViewModel APIs.
 
 ## 1) Add dependencies
 
 At minimum:
 
-- Add `katana-core` to `commonMain`
-- Add KSP processor dependency to all relevant targets (`kspCommonMainMetadata`, `kspAndroid`, iOS targets, etc.)
+- Add the Katana runtime module (`:katana:core` in this repository) to `commonMain`.
+- Add the Katana compiler module (`:katana:compiler` in this repository) as a KSP processor dependency to all relevant targets, such as `kspCommonMainMetadata`, `kspAndroid`, and iOS targets.
 
-Follow the same target wiring pattern used in this repository's `library` and `sample` modules.
+Follow the same target wiring pattern used by currently included repository modules such as `composeApp` and feature UI modules.
 
 ## 2) Define your dependencies
 
@@ -70,8 +70,16 @@ fun app() {}
 
 Run a build so KSP can generate component and navigation wiring.
 
+Useful checks for the currently included Katana modules:
+
+```bash
+./gradlew :katana:compiler:test
+./gradlew :katana:core:allTests
+```
+
 ## Notes
 
 - `@KatanaViewModel` classes must extend `ViewModel` and have an `@Inject` constructor.
-- Missing dependencies are reported at compile-time by the processor.
+- Missing dependencies are reported at compile time by the compiler module.
 - For screen-viewmodel ambiguity, specify `viewModel = ...` explicitly in `@Screen`.
+- Verify module paths against the root `settings.gradle.kts` before documenting or running new Katana tasks.
