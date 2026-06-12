@@ -103,9 +103,7 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
   ): TypeSpec {
     val listOfSubcomponents =
       ClassName("kotlin.collections", "List").parameterizedBy(CodegenPoetSupport.katanaSubcomponent)
-
     val setOfString = ClassName("kotlin.collections", "Set").parameterizedBy(STRING)
-
     val singletonInstancesType =
       ClassName("kotlin.collections", "MutableMap")
         .parameterizedBy(STRING, ClassName("kotlin", "Any"))
@@ -138,26 +136,17 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
             .build()
         )
 
+    val availableProviderKeys = descriptors.flatMap { it.exportedProviderKeys }.distinct().sorted()
     val singletonProviderKeys = descriptors.flatMap { it.singletonProviderKeys }.distinct().sorted()
+
+    rootTypeBuilder.addProperty(
+      PropertySpec.builder("availableProviderKeys", setOfString, KModifier.PRIVATE)
+        .initializer(buildStringSetInitializer(availableProviderKeys))
+        .build()
+    )
     rootTypeBuilder.addProperty(
       PropertySpec.builder("singletonProviderKeys", setOfString, KModifier.PRIVATE)
-        .initializer(
-          if (singletonProviderKeys.isEmpty()) {
-            CodeBlock.of("emptySet()")
-          } else {
-            CodeBlock.builder()
-              .add("setOf(\n")
-              .apply {
-                singletonProviderKeys.forEachIndexed { index, key ->
-                  add("  %S", key)
-                  if (index < singletonProviderKeys.lastIndex) add(",")
-                  add("\n")
-                }
-              }
-              .add(")")
-              .build()
-          }
-        )
+        .initializer(buildStringSetInitializer(singletonProviderKeys))
         .build()
     )
 
@@ -169,6 +158,23 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
       .addFunction(buildGetFactoryFunction())
       .build()
   }
+
+  private fun buildStringSetInitializer(values: List<String>): CodeBlock =
+    if (values.isEmpty()) {
+      CodeBlock.of("emptySet()")
+    } else {
+      CodeBlock.builder()
+        .add("setOf(\n")
+        .apply {
+          values.forEachIndexed { index, key ->
+            add("  %S", key)
+            if (index < values.lastIndex) add(",")
+            add("\n")
+          }
+        }
+        .add(")")
+        .build()
+    }
 
   private fun buildComponentExtrasFunction(componentClass: ClassName): FunSpec =
     FunSpec.builder("componentExtras")
@@ -222,9 +228,12 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
       .returns(TypeVariableName("T"))
       .addCode(
         """
-        val key = clazz.simpleName ?: error("Cannot inject unnamed class: ${'$'}{clazz}")
+        val key = clazz.simpleName ?: error("Cannot inject unnamed class: " + clazz)
         val owner = subcomponents.firstOrNull { it.canProvide(key) }
-            ?: error("Unknown dependency class: ${'$'}{key}")
+        if (owner == null) {
+            val includedSubcomponents = subcomponents.joinToString { it.sourceModuleId }
+            error("Unknown dependency class: " + key + ". Available provider keys: " + availableProviderKeys.joinToString() + ". Included subcomponents: " + includedSubcomponents)
+        }
         return if (owner.isSingleton(key) || key in singletonProviderKeys) {
             singletonGetOrCreate(key) { owner.provide(key, componentExtras(CreationExtras.Empty)) as T }
         } else {
@@ -247,11 +256,11 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
       .returns(CodegenPoetSupport.viewModelProvider.nestedClass("Factory"))
       .addCode(
         """
-        val key = modelClass.simpleName ?: error("Cannot create unnamed ViewModel: ${'$'}{modelClass}")
+        val key = modelClass.simpleName ?: error("Cannot create unnamed ViewModel: " + modelClass)
         val owner = subcomponents.firstOrNull { it.canCreateViewModel(key) }
-            ?: error("Unknown ViewModel class: ${'$'}{key}")
+            ?: error("Unknown ViewModel class: " + key)
         return owner.getFactory(key, componentExtras(extras))
-            ?: error("No factory returned for ViewModel class: ${'$'}{key}")
+            ?: error("No factory returned for ViewModel class: " + key)
         """
           .trimIndent() + "\n"
       )

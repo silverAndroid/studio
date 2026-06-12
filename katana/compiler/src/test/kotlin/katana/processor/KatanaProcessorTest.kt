@@ -7,6 +7,8 @@ import com.tschuchort.compiletesting.kspProcessorOptions
 import com.tschuchort.compiletesting.kspSourcesDir
 import com.tschuchort.compiletesting.useKsp2
 import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -1733,6 +1735,360 @@ class KatanaProcessorTest {
         configureKsp {
           symbolProcessorProviders += KatanaProcessorProvider()
           useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, outputStream.toString())
+  }
+
+  @Test
+  fun `test required provider keys are serialized into metadata`() {
+    val source =
+      SourceFile.kotlin(
+        "ExternalRequirement.kt",
+        """
+        package katana.sample
+        import katana.*
+
+        class ExternalClient
+        class Repository(val client: ExternalClient)
+
+        @Module
+        object RepositoryModule {
+          @Provides
+          fun provideRepository(client: ExternalClient): Any = Repository(client)
+        }
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources = listOf(source, navigationApiTypeFakes, navigationImplFakes)
+        inheritClassPath = true
+        jvmTarget = "11"
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+        }
+      }
+
+    val result = compilation.compile()
+    assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, outputStream.toString())
+
+    val metadata =
+      compilation.kspSourcesDir.parentFile.walkTopDown().find { it.name == "metadata.json" }
+    assertTrue(metadata != null, "Katana metadata was not generated")
+    val metadataContent = metadata.readText()
+    assertTrue(
+      metadataContent.contains("requiredProviderKeys") &&
+        metadataContent.contains("katana.sample.ExternalClient"),
+      "Expected external dependency requirement in metadata. Actual metadata: $metadataContent",
+    )
+  }
+
+  @Test
+  fun `test root graph fails when required provider subcomponent is skipped`() {
+    val metadataDir = createTempDirectory(prefix = "katana-metadata").toFile()
+    val metadataFile = File(metadataDir, "metadata.json")
+    metadataFile.writeText(
+      """
+      {
+        "schemaVersion": 3,
+        "subcomponents": [
+          {
+            "sourceModuleId": "consumer",
+            "sourceMetadata": "manual",
+            "subcomponentQualifiedName": "katana.generated.ConsumerSubcomponent",
+            "exportedProviderKeys": ["katana.sample.Repository"],
+            "singletonProviderKeys": [],
+            "exportedViewModelKeys": [],
+            "screens": [],
+            "requiredProviderKeys": ["katana.sample.ExternalClient"]
+          },
+          {
+            "sourceModuleId": "provider",
+            "sourceMetadata": "manual",
+            "subcomponentQualifiedName": "katana.generated.ProviderSubcomponent",
+            "exportedProviderKeys": ["katana.sample.ExternalClient"],
+            "singletonProviderKeys": ["katana.sample.ExternalClient"],
+            "exportedViewModelKeys": [],
+            "screens": []
+          }
+        ]
+      }
+      """
+        .trimIndent()
+    )
+
+    val appSource =
+      SourceFile.kotlin(
+        "RootApp.kt",
+        """
+        package katana.sample
+        import katana.KatanaApp
+
+        class Repository
+        class ExternalClient
+        class IncompleteNavigatorMarker
+
+        @KatanaApp
+        @androidx.compose.runtime.Composable
+        fun TestApp() {}
+        """
+          .trimIndent(),
+      )
+    val navigationApiWithoutLocal =
+      SourceFile.kotlin(
+        "NavigationApiWithoutLocal.kt",
+        """
+        package apps.totem.core.navigation.api
+        interface AppRoute
+        interface Navigator
+        """
+          .trimIndent(),
+      )
+
+    val consumerSubcomponent =
+      SourceFile.kotlin(
+        "ConsumerSubcomponent.kt",
+        """
+        package katana.generated
+        import androidx.lifecycle.ViewModelProvider
+        import androidx.lifecycle.viewmodel.CreationExtras
+        import androidx.navigation3.runtime.EntryProviderScope
+        import androidx.navigation3.runtime.NavKey
+        import katana.KatanaComponent
+        import katana.KatanaSubcomponent
+        import kotlinx.serialization.modules.PolymorphicModuleBuilder
+
+        class ConsumerSubcomponent : KatanaSubcomponent {
+          override val sourceModuleId: String = "consumer"
+          override fun canProvide(typeKey: String): Boolean = typeKey == "Repository"
+          override fun isSingleton(typeKey: String): Boolean = false
+          override fun provide(typeKey: String, extras: CreationExtras): Any = katana.sample.Repository()
+          override fun canCreateViewModel(modelClassName: String): Boolean = false
+          override fun getFactory(modelClassName: String, extras: CreationExtras): ViewModelProvider.Factory? = null
+          override fun registerEntries(scope: EntryProviderScope<NavKey>, component: KatanaComponent) = Unit
+          override fun registerNavKeySubclasses(builder: PolymorphicModuleBuilder<NavKey>) = Unit
+        }
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources =
+          listOf(appSource, consumerSubcomponent, navigationApiWithoutLocal, navigationImplFakes)
+        inheritClassPath = true
+        jvmTarget = "11"
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+          kspProcessorOptions["katana.metadata.paths"] = metadataFile.absolutePath
+        }
+      }
+
+    val result = compilation.compile()
+    assertTrue(
+      result.exitCode != KotlinCompilation.ExitCode.OK,
+      "Expected skipped provider subcomponent to fail compilation",
+    )
+    val output = outputStream.toString()
+    assertTrue(
+      output.contains("requires provider 'katana.sample.ExternalClient'") &&
+        output.contains("ProviderSubcomponent") &&
+        output.contains("not resolvable"),
+      "Expected unresolved provider subcomponent diagnostic. Actual output: $output",
+    )
+  }
+
+  @Test
+  fun `test root graph succeeds when required provider subcomponent is resolvable`() {
+    val metadataDir = createTempDirectory(prefix = "katana-metadata").toFile()
+    val metadataFile = File(metadataDir, "metadata.json")
+    metadataFile.writeText(
+      """
+      {
+        "schemaVersion": 3,
+        "subcomponents": [
+          {
+            "sourceModuleId": "consumer",
+            "sourceMetadata": "manual",
+            "subcomponentQualifiedName": "katana.generated.ConsumerSubcomponent",
+            "exportedProviderKeys": ["katana.sample.Repository"],
+            "singletonProviderKeys": [],
+            "exportedViewModelKeys": [],
+            "screens": [],
+            "requiredProviderKeys": ["katana.sample.ExternalClient"]
+          },
+          {
+            "sourceModuleId": "provider",
+            "sourceMetadata": "manual",
+            "subcomponentQualifiedName": "katana.generated.ProviderSubcomponent",
+            "exportedProviderKeys": ["katana.sample.ExternalClient"],
+            "singletonProviderKeys": ["katana.sample.ExternalClient"],
+            "exportedViewModelKeys": [],
+            "screens": []
+          }
+        ]
+      }
+      """
+        .trimIndent()
+    )
+
+    val appSource =
+      SourceFile.kotlin(
+        "RootApp.kt",
+        """
+        package katana.sample
+        import katana.KatanaApp
+
+        class Repository
+        class ExternalClient
+        class IncompleteNavigatorMarker
+
+        @KatanaApp
+        @androidx.compose.runtime.Composable
+        fun TestApp() {}
+        """
+          .trimIndent(),
+      )
+    val composeFakes =
+      SourceFile.kotlin(
+        "ComposeFakes.kt",
+        """
+        package androidx.compose.runtime
+        @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
+        annotation class Composable
+        class ProvidableCompositionLocal<T> {
+          infix fun provides(value: T): ProvidedValue<T> = ProvidedValue(this, value)
+        }
+        class ProvidedValue<T>(val local: ProvidableCompositionLocal<T>, val value: T)
+        fun <T> staticCompositionLocalOf(defaultFactory: () -> T): ProvidableCompositionLocal<T> = ProvidableCompositionLocal()
+        @Composable fun CompositionLocalProvider(vararg values: ProvidedValue<*>, content: @Composable () -> Unit) { content() }
+        fun <T> remember(calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, key2: Any?, calculation: () -> T): T = calculation()
+        """
+          .trimIndent(),
+      )
+    val nav3RuntimeFakes =
+      SourceFile.kotlin(
+        "Nav3RuntimeFakes.kt",
+        """
+        package androidx.navigation3.runtime
+        interface NavKey
+        class SavedStateConfiguration
+        class NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {
+          val size: Int get() = delegate.size
+          fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }
+        }
+        interface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }
+        fun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()
+        """
+          .trimIndent(),
+      )
+    val nav3UiFakes =
+      SourceFile.kotlin(
+        "Nav3UiFakes.kt",
+        """
+        package androidx.navigation3.ui
+        import androidx.compose.runtime.Composable
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.EntryProviderScope
+        import androidx.navigation3.runtime.NavKey
+        @Composable
+        fun NavDisplay(backStack: NavBackStack<NavKey>, onBack: () -> Unit, entryProvider: (NavKey) -> Any) {}
+        fun entryProvider(block: EntryProviderScope<NavKey>.() -> Unit): (NavKey) -> Any = { Any() }
+        """
+          .trimIndent(),
+      )
+    val navigationApiFakes =
+      SourceFile.kotlin(
+        "NavigationApiFakes.kt",
+        """
+        package apps.totem.core.navigation.api
+        import androidx.compose.runtime.staticCompositionLocalOf
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.NavKey
+
+        interface AppRoute : NavKey
+
+        interface Navigator {
+          fun interface Factory {
+            fun create(backStack: NavBackStack<NavKey>): Navigator
+          }
+        }
+
+        val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator provided") }
+        """
+          .trimIndent(),
+      )
+
+    val subcomponents =
+      SourceFile.kotlin(
+        "ManualSubcomponents.kt",
+        """
+        package katana.generated
+        import androidx.lifecycle.ViewModelProvider
+        import androidx.lifecycle.viewmodel.CreationExtras
+        import androidx.navigation3.runtime.EntryProviderScope
+        import androidx.navigation3.runtime.NavKey
+        import katana.KatanaComponent
+        import katana.KatanaSubcomponent
+        import kotlinx.serialization.modules.PolymorphicModuleBuilder
+
+        class ConsumerSubcomponent : KatanaSubcomponent {
+          override val sourceModuleId: String = "consumer"
+          override fun canProvide(typeKey: String): Boolean = typeKey == "Repository"
+          override fun isSingleton(typeKey: String): Boolean = false
+          override fun provide(typeKey: String, extras: CreationExtras): Any = katana.sample.Repository()
+          override fun canCreateViewModel(modelClassName: String): Boolean = false
+          override fun getFactory(modelClassName: String, extras: CreationExtras): ViewModelProvider.Factory? = null
+          override fun registerEntries(scope: EntryProviderScope<NavKey>, component: KatanaComponent) = Unit
+          override fun registerNavKeySubclasses(builder: PolymorphicModuleBuilder<NavKey>) = Unit
+        }
+
+        class ProviderSubcomponent : KatanaSubcomponent {
+          override val sourceModuleId: String = "provider"
+          override fun canProvide(typeKey: String): Boolean = typeKey == "ExternalClient"
+          override fun isSingleton(typeKey: String): Boolean = true
+          override fun provide(typeKey: String, extras: CreationExtras): Any = katana.sample.ExternalClient()
+          override fun canCreateViewModel(modelClassName: String): Boolean = false
+          override fun getFactory(modelClassName: String, extras: CreationExtras): ViewModelProvider.Factory? = null
+          override fun registerEntries(scope: EntryProviderScope<NavKey>, component: KatanaComponent) = Unit
+          override fun registerNavKeySubclasses(builder: PolymorphicModuleBuilder<NavKey>) = Unit
+        }
+        """
+          .trimIndent(),
+      )
+
+    val outputStream = ByteArrayOutputStream()
+    val compilation =
+      KotlinCompilation().apply {
+        sources =
+          listOf(
+            appSource,
+            subcomponents,
+            composeFakes,
+            nav3RuntimeFakes,
+            nav3UiFakes,
+            navigationApiFakes,
+            navigationImplFakes,
+          )
+        inheritClassPath = true
+        jvmTarget = "11"
+        messageOutputStream = outputStream
+        configureKsp {
+          symbolProcessorProviders += KatanaProcessorProvider()
+          useKsp2()
+          kspProcessorOptions["katana.metadata.paths"] = metadataFile.absolutePath
         }
       }
 

@@ -89,7 +89,8 @@ class MetadataSupport(
               existing.exportedProviderKeys != descriptor.exportedProviderKeys ||
               existing.singletonProviderKeys != descriptor.singletonProviderKeys ||
               existing.exportedViewModelKeys != descriptor.exportedViewModelKeys ||
-              existing.screens != descriptor.screens
+              existing.screens != descriptor.screens ||
+              existing.requiredProviderKeys != descriptor.requiredProviderKeys
           ) {
             onAggregationError(
               "[Katana] Duplicate subcomponent descriptor '${descriptor.subcomponentQualifiedName}' from '${existing.sourceMetadata}' and '${descriptor.sourceMetadata}'."
@@ -216,6 +217,7 @@ private data class MetadataSubcomponent(
   val singletonProviderKeys: List<String> = emptyList(),
   val exportedViewModelKeys: List<String> = emptyList(),
   val screens: List<MetadataScreen> = emptyList(),
+  val requiredProviderKeys: List<String> = emptyList(),
   val capabilities: MetadataCapabilities? = null,
 ) {
   fun toDomain(source: String): SubcomponentDescriptor =
@@ -227,6 +229,7 @@ private data class MetadataSubcomponent(
       singletonProviderKeys = singletonProviderKeys,
       exportedViewModelKeys = exportedViewModelKeys,
       screens = screens.map { it.toDomain() },
+      requiredProviderKeys = requiredProviderKeys,
     )
 
   companion object {
@@ -239,6 +242,7 @@ private data class MetadataSubcomponent(
         singletonProviderKeys = descriptor.singletonProviderKeys,
         exportedViewModelKeys = descriptor.exportedViewModelKeys,
         screens = descriptor.screens.map(MetadataScreen::fromDomain),
+        requiredProviderKeys = descriptor.requiredProviderKeys,
         capabilities =
           MetadataCapabilities(
             providers = descriptor.exportedProviderKeys,
@@ -246,6 +250,7 @@ private data class MetadataSubcomponent(
             viewModels = descriptor.exportedViewModelKeys,
             screens = descriptor.screens.map { "${it.packageName}.${it.name}" },
             navKeys = descriptor.screens.map { it.navKeyQualifiedName }.distinct(),
+            requiredProviders = descriptor.requiredProviderKeys,
           ),
       )
   }
@@ -293,4 +298,5 @@ private data class MetadataCapabilities(
   val viewModels: List<String> = emptyList(),
   val screens: List<String> = emptyList(),
   val navKeys: List<String> = emptyList(),
+  val requiredProviders: List<String> = emptyList(),
 )

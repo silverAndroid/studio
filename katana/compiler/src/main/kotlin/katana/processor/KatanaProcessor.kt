@@ -128,7 +128,7 @@ class KatanaProcessor(
               "[Katana] Unable to infer feature source package for module '$sourceModuleId' while generating subcomponent hash seed. Ensure local symbols are declared in a package."
             )
 
-        val subcomponentFqcn =
+        val generatedSubcomponent =
           featureGenerator.generate(
             sourceModuleId = sourceModuleId,
             featureSourcePackage = featureSourcePackage,
@@ -141,7 +141,7 @@ class KatanaProcessor(
         SubcomponentDescriptor(
           sourceModuleId = sourceModuleId,
           sourceMetadata = "local",
-          subcomponentQualifiedName = subcomponentFqcn,
+          subcomponentQualifiedName = generatedSubcomponent.qualifiedName,
           exportedProviderKeys =
             (localProviderKeys +
                 injectedClasses.mapNotNull {
@@ -155,6 +155,7 @@ class KatanaProcessor(
           exportedViewModelKeys =
             viewModels.mapNotNull { it.qualifiedName?.asString() }.distinct().sorted(),
           screens = localScreens,
+          requiredProviderKeys = generatedSubcomponent.requiredProviderKeys,
         )
       } else {
         null
@@ -179,15 +180,19 @@ class KatanaProcessor(
             ) != null
         }
 
-      allDescriptors
-        .filterNot { it in descriptors }
-        .forEach { skipped ->
-          logger.warn(
-            "[Katana] Skipping aggregated subcomponent '${skipped.subcomponentQualifiedName}' because it is not resolvable on the current compilation classpath."
-          )
-        }
+      val skippedDescriptors = allDescriptors.filterNot { it in descriptors }
+      skippedDescriptors.forEach { skipped ->
+        logger.warn(
+          "[Katana] Skipping aggregated subcomponent '${skipped.subcomponentQualifiedName}' because it is not resolvable on the current compilation classpath."
+        )
+      }
 
       validateDescriptorConflicts(descriptors, reportError)
+      validateRootProviderRequirements(
+        includedDescriptors = descriptors,
+        skippedDescriptors = skippedDescriptors,
+        onAggregationError = reportError,
+      )
 
       val sourceFiles =
         (modules + injectedClasses + viewModels + katanaApps.filterIsInstance<KSDeclaration>())
@@ -292,6 +297,35 @@ class KatanaProcessor(
             )
           } ?: run { byNavKey[screen.navKeyQualifiedName] = owner }
         }
+    }
+  }
+
+  private fun validateRootProviderRequirements(
+    includedDescriptors: List<SubcomponentDescriptor>,
+    skippedDescriptors: List<SubcomponentDescriptor>,
+    onAggregationError: (String) -> Unit,
+  ) {
+    val includedProviderOwners =
+      includedDescriptors
+        .flatMap { descriptor -> descriptor.exportedProviderKeys.map { key -> key to descriptor } }
+        .toMap()
+    val skippedProviderOwners =
+      skippedDescriptors
+        .flatMap { descriptor -> descriptor.exportedProviderKeys.map { key -> key to descriptor } }
+        .toMap()
+
+    includedDescriptors.forEach { descriptor ->
+      descriptor.requiredProviderKeys.sorted().forEach { requiredKey ->
+        if (requiredKey in includedProviderOwners) return@forEach
+        val skippedProvider = skippedProviderOwners[requiredKey]
+        val message =
+          if (skippedProvider != null) {
+            "[Katana] Root graph includes '${descriptor.subcomponentQualifiedName}' from module '${descriptor.sourceModuleId}', which requires provider '$requiredKey', but the provider subcomponent '${skippedProvider.subcomponentQualifiedName}' from module '${skippedProvider.sourceModuleId}' is not resolvable on the current compilation classpath. Add the provider module as a dependency of the app/root module, or expose the provider through a module that is included by the root graph."
+          } else {
+            "[Katana] Root graph includes '${descriptor.subcomponentQualifiedName}' from module '${descriptor.sourceModuleId}', which requires provider '$requiredKey', but no included subcomponent exports that provider. Add a binding for '$requiredKey' to the root graph or expose the provider module to the app/root module."
+          }
+        onAggregationError(message)
+      }
     }
   }
 

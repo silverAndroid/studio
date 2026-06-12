@@ -48,6 +48,11 @@ class FeatureSubcomponentGenerator(
     val aliasTarget: BindingKey? = null,
   )
 
+  data class GeneratedSubcomponent(
+    val qualifiedName: String,
+    val requiredProviderKeys: List<String>,
+  )
+
   fun generate(
     sourceModuleId: String,
     featureSourcePackage: String,
@@ -55,7 +60,7 @@ class FeatureSubcomponentGenerator(
     injectedClasses: List<KSClassDeclaration>,
     viewModels: List<KSClassDeclaration>,
     screens: List<ScreenInfo>,
-  ): String {
+  ): GeneratedSubcomponent {
     val packageName = "katana.generated"
     val hashSeed = "$sourceModuleId|$featureSourcePackage"
     val className = "KatanaSubcomponent_${hashSeed.hashCode().absoluteValue.toString(16)}"
@@ -66,6 +71,7 @@ class FeatureSubcomponentGenerator(
         .toMap()
 
     val providerByReturnType = linkedMapOf<BindingKey, ProviderEntry>()
+    val requiredProviderKeys = linkedSetOf<String>()
     val bindingEntries = collectBindingEntries(modules)
     bindingEntries.forEach { entry ->
       providerByReturnType[entry.key] =
@@ -134,6 +140,7 @@ class FeatureSubcomponentGenerator(
             screens = screens,
             injectableByFqcn = injectableByFqcn,
             providerByReturnType = providerByReturnType,
+            requiredProviderKeys = requiredProviderKeys,
             hasAndroidDependencies = hasAndroidDependencies,
             providerKeys = providerKeys,
             singletonProviderKeys = singletonProviderKeys,
@@ -150,10 +157,16 @@ class FeatureSubcomponentGenerator(
           (modules + injectedClasses + viewModels).mapNotNull { it.containingFile },
       )
     } catch (_: Exception) {
-      return "$packageName.$className"
+      return GeneratedSubcomponent(
+        qualifiedName = "$packageName.$className",
+        requiredProviderKeys = requiredProviderKeys.sorted(),
+      )
     }
 
-    return "$packageName.$className"
+    return GeneratedSubcomponent(
+      qualifiedName = "$packageName.$className",
+      requiredProviderKeys = requiredProviderKeys.sorted(),
+    )
   }
 
   private fun buildSubcomponentType(
@@ -165,6 +178,7 @@ class FeatureSubcomponentGenerator(
     screens: List<ScreenInfo>,
     injectableByFqcn: Map<String, KSClassDeclaration>,
     providerByReturnType: LinkedHashMap<BindingKey, ProviderEntry>,
+    requiredProviderKeys: MutableSet<String>,
     hasAndroidDependencies: Boolean,
     providerKeys: List<String>,
     singletonProviderKeys: List<String>,
@@ -221,6 +235,7 @@ class FeatureSubcomponentGenerator(
               function = fn,
               injectableByFqcn = injectableByFqcn,
               providerByReturnType = providerByReturnType,
+              requiredProviderKeys = requiredProviderKeys,
             )
           }
 
@@ -262,6 +277,7 @@ class FeatureSubcomponentGenerator(
             screens = screens,
             injectableByFqcn = injectableByFqcn,
             providerByReturnType = providerByReturnType,
+            requiredProviderKeys = requiredProviderKeys,
           )
         } ?: emptyList()
 
@@ -297,6 +313,7 @@ class FeatureSubcomponentGenerator(
           providerByReturnType = providerByReturnType,
           injectedClasses = injectedClasses,
           injectableByFqcn = injectableByFqcn,
+          requiredProviderKeys = requiredProviderKeys,
         )
       )
       .addFunction(buildCanCreateViewModelFunction())
@@ -320,6 +337,7 @@ class FeatureSubcomponentGenerator(
     function: KSFunctionDeclaration,
     injectableByFqcn: Map<String, KSClassDeclaration>,
     providerByReturnType: LinkedHashMap<BindingKey, ProviderEntry>,
+    requiredProviderKeys: MutableSet<String>,
   ): CodeBlock {
     val resolved = param.type.resolve()
     val paramFqcn = resolved.declaration.qualifiedName?.asString()
@@ -332,6 +350,7 @@ class FeatureSubcomponentGenerator(
         ownerLabel = "${module.qualifiedName?.asString()}.${function.simpleName.asString()}",
         injectableByFqcn = injectableByFqcn,
         providerByReturnType = providerByReturnType,
+        requiredProviderKeys = requiredProviderKeys,
       )
     } else {
       val message =
@@ -347,6 +366,7 @@ class FeatureSubcomponentGenerator(
     screens: List<ScreenInfo>,
     injectableByFqcn: Map<String, KSClassDeclaration>,
     providerByReturnType: LinkedHashMap<BindingKey, ProviderEntry>,
+    requiredProviderKeys: MutableSet<String>,
   ): CodeBlock {
     val resolved = param.type.resolve()
     val paramFqcn = resolved.declaration.qualifiedName?.asString()
@@ -369,6 +389,7 @@ class FeatureSubcomponentGenerator(
             "${owner.qualifiedName?.asString()} constructor parameter '${param.name?.asString()}'",
           injectableByFqcn = injectableByFqcn,
           providerByReturnType = providerByReturnType,
+          requiredProviderKeys = requiredProviderKeys,
         )
 
       else -> {
@@ -386,6 +407,7 @@ class FeatureSubcomponentGenerator(
     ownerLabel: String,
     injectableByFqcn: Map<String, KSClassDeclaration>,
     providerByReturnType: LinkedHashMap<BindingKey, ProviderEntry>,
+    requiredProviderKeys: MutableSet<String>,
     traversed: Set<BindingKey> = emptySet(),
   ): CodeBlock {
     val effectiveKey =
@@ -430,6 +452,7 @@ class FeatureSubcomponentGenerator(
             ownerLabel = ownerLabel,
             injectableByFqcn = injectableByFqcn,
             providerByReturnType = providerByReturnType,
+            requiredProviderKeys = requiredProviderKeys,
             traversed = traversed + effectiveKey,
           )
         }
@@ -462,13 +485,15 @@ class FeatureSubcomponentGenerator(
       injectableByFqcn.containsKey(fqcn) ->
         CodeBlock.of("provide%L(extras)", fqcn.substringAfterLast('.'))
 
-      else ->
+      else -> {
+        requiredProviderKeys += key.asStorageKey()
         CodeBlock.of(
           "(extras[%T.COMPONENT] as %T).inject(%T::class)",
           CodegenPoetSupport.katanaCreationExtras,
           CodegenPoetSupport.katanaComponent,
           fqcnOrGuess(fqcn),
         )
+      }
     }
   }
 
@@ -655,6 +680,7 @@ class FeatureSubcomponentGenerator(
     providerByReturnType: LinkedHashMap<BindingKey, ProviderEntry>,
     injectedClasses: List<KSClassDeclaration>,
     injectableByFqcn: Map<String, KSClassDeclaration>,
+    requiredProviderKeys: MutableSet<String>,
   ): FunSpec {
     val builder =
       FunSpec.builder("provide")
@@ -741,6 +767,7 @@ class FeatureSubcomponentGenerator(
                 ownerLabel = "@Binds '${key.asStorageKey()}'",
                 injectableByFqcn = injectableByFqcn,
                 providerByReturnType = providerByReturnType,
+                requiredProviderKeys = requiredProviderKeys,
               )
             builder.addStatement("%S, %S -> %L", keyStr, simpleKeyStr, expression)
           }

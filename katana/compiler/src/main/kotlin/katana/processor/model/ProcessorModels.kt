@@ -41,6 +41,7 @@ data class SubcomponentDescriptor(
   val singletonProviderKeys: List<String>,
   val exportedViewModelKeys: List<String>,
   val screens: List<ScreenInfo>,
+  val requiredProviderKeys: List<String> = emptyList(),
 )
 
 data class AggregatedMetadata(val subcomponents: List<SubcomponentDescriptor>)
