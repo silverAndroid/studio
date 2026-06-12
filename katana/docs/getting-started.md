@@ -77,6 +77,38 @@ Useful checks for the currently included Katana modules:
 ./gradlew :katana:core:allTests
 ```
 
+## 7) Android integration (Optional)
+
+To inject dependencies into Android framework classes like Activities:
+
+1. Enable KSP in your Android application module (e.g. `androidApp/build.gradle.kts`):
+   ```kotlin
+   plugins {
+       alias(libs.plugins.ksp)
+   }
+   dependencies {
+       ksp(projects.katana.compiler)
+   }
+   ```
+2. Annotate your Activity with `@KatanaAndroidEntryPoint` and annotate target properties with `@Inject`:
+   ```kotlin
+   @KatanaAndroidEntryPoint
+   class MainActivity : ComponentActivity() {
+       @Inject lateinit var tokenStorage: TokenStorage
+
+       override fun onCreate(savedInstanceState: Bundle?) {
+           // Triggers member injection automatically
+           katanaInject()
+           super.onCreate(savedInstanceState)
+
+           setContent {
+               // Access the cached root component via katanaComponent extension
+               Katana_App(component = katanaComponent)
+           }
+       }
+   }
+   ```
+
 ## Notes
 
 - `@KatanaViewModel` classes must extend `ViewModel` and have an `@Inject` constructor.

@@ -108,10 +108,29 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
       ClassName("kotlin.collections", "MutableMap")
         .parameterizedBy(STRING, ClassName("kotlin", "Any"))
 
+    val constructorSpec =
+      FunSpec.constructorBuilder()
+        .addParameter(
+          ParameterSpec.builder("defaultExtras", CodegenPoetSupport.creationExtras)
+            .defaultValue("%T.Empty", CodegenPoetSupport.creationExtras)
+            .build()
+        )
+        .build()
+
     val rootTypeBuilder =
       TypeSpec.classBuilder(componentClass)
+        .primaryConstructor(constructorSpec)
         .addSuperinterface(CodegenPoetSupport.katanaComponent)
         .addSuperinterface(CodegenPoetSupport.viewModelFactoryProvider)
+        .addProperty(
+          PropertySpec.builder(
+              "defaultExtras",
+              CodegenPoetSupport.creationExtras,
+              KModifier.PRIVATE,
+            )
+            .initializer("defaultExtras")
+            .build()
+        )
         .addProperty(
           PropertySpec.builder("singletonInstances", singletonInstancesType, KModifier.PRIVATE)
             .initializer("mutableMapOf()")
@@ -154,6 +173,7 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
       .addFunction(buildComponentExtrasFunction(componentClass))
       .addFunction(buildSingletonGetOrCreateFunction())
       .addFunction(buildRegisterEntriesFunction())
+      .addFunction(buildInjectQualifiedFunction())
       .addFunction(buildInjectFunction())
       .addFunction(buildGetFactoryFunction())
       .build()
@@ -214,6 +234,38 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
       .addCode("subcomponents.forEach { it.registerEntries(scope, this) }\n")
       .build()
 
+  private fun buildInjectQualifiedFunction(): FunSpec =
+    FunSpec.builder("injectQualified")
+      .addModifiers(KModifier.OVERRIDE)
+      .addTypeVariable(TypeVariableName("T", ClassName("kotlin", "Any")))
+      .addAnnotation(
+        AnnotationSpec.builder(Suppress::class).addMember("%S", "UNCHECKED_CAST").build()
+      )
+      .addParameter(
+        "clazz",
+        ClassName("kotlin.reflect", "KClass").parameterizedBy(TypeVariableName("T")),
+      )
+      .addParameter("qualifier", ClassName("kotlin", "String").copy(nullable = true))
+      .returns(TypeVariableName("T"))
+      .addCode(
+        """
+        val baseKey = clazz.simpleName ?: error("Cannot inject unnamed class: " + clazz)
+        val key = if (qualifier.isNullOrBlank()) baseKey else "${'$'}baseKey|${'$'}qualifier"
+        val owner = subcomponents.firstOrNull { it.canProvide(key) }
+        if (owner == null) {
+            val includedSubcomponents = subcomponents.joinToString { it.sourceModuleId }
+            error("Unknown dependency class: " + key + ". Available provider keys: " + availableProviderKeys.joinToString() + ". Included subcomponents: " + includedSubcomponents)
+        }
+        return if (owner.isSingleton(key) || key in singletonProviderKeys) {
+            singletonGetOrCreate(key) { owner.provide(key, componentExtras(defaultExtras)) as T }
+        } else {
+            owner.provide(key, componentExtras(defaultExtras)) as T
+        }
+        """
+          .trimIndent() + "\n"
+      )
+      .build()
+
   private fun buildInjectFunction(): FunSpec =
     FunSpec.builder("inject")
       .addModifiers(KModifier.OVERRIDE)
@@ -226,22 +278,7 @@ class RootComponentGenerator(private val codeGenerator: CodeGenerator) {
         ClassName("kotlin.reflect", "KClass").parameterizedBy(TypeVariableName("T")),
       )
       .returns(TypeVariableName("T"))
-      .addCode(
-        """
-        val key = clazz.simpleName ?: error("Cannot inject unnamed class: " + clazz)
-        val owner = subcomponents.firstOrNull { it.canProvide(key) }
-        if (owner == null) {
-            val includedSubcomponents = subcomponents.joinToString { it.sourceModuleId }
-            error("Unknown dependency class: " + key + ". Available provider keys: " + availableProviderKeys.joinToString() + ". Included subcomponents: " + includedSubcomponents)
-        }
-        return if (owner.isSingleton(key) || key in singletonProviderKeys) {
-            singletonGetOrCreate(key) { owner.provide(key, componentExtras(CreationExtras.Empty)) as T }
-        } else {
-            owner.provide(key, componentExtras(CreationExtras.Empty)) as T
-        }
-        """
-          .trimIndent() + "\n"
-      )
+      .addCode("return injectQualified(clazz, null)\n")
       .build()
 
   private fun buildGetFactoryFunction(): FunSpec =

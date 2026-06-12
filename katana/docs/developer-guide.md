@@ -12,11 +12,26 @@ This guide documents the day-to-day Katana usage model.
 - `@KatanaViewModel`: marks DI-enabled ViewModels
 - `@Screen`: binds navigation key + composable screen + optional explicit ViewModel
 - `@KatanaApp`: app entry composable marker
+- `@KatanaAndroidEntryPoint`: marks Android classes (like Activities) for automated member injection
 
 ## Runtime APIs
 
-- `katanaInject<T>()`: resolve dependencies from current `KatanaComponent`
+- `katanaInject<T>()`: resolve dependencies from current `KatanaComponent` inside Composable functions
 - `katanaViewModel<T>(navKey?)`: resolve ViewModels through generated `ViewModelFactoryProvider`
+- `katanaInject()`: generated extension function on classes annotated with `@KatanaAndroidEntryPoint` to perform member injection
+- `Context.katanaComponent`: generated extension property on `Context` to retrieve or create the cached root component
+
+## Android Entry Points
+
+For classes annotated with `@KatanaAndroidEntryPoint` (e.g. `MainActivity`):
+
+1. The processor generates `KatanaAndroidExtensions.kt` containing:
+   - A file-private cached root component instance.
+   - A `Context.katanaComponent` extension property that lazily creates and caches the root component (attaching the `applicationContext` as a dependency under `KatanaCreationExtras.APPLICATION_CONTEXT`).
+2. The processor generates a class-specific `Foo_KatanaInject.kt` extension file:
+   - If `Foo` is a subclass of `android.content.Context` (like Activities or Services), it generates `fun Foo.katanaInject()`.
+   - If `Foo` does not inherit from `Context`, it generates `fun Foo.katanaInject(context: Context)`.
+   - Calling `katanaInject()` automatically resolves and assigns all properties annotated with `@Inject` (with support for qualifiers like `@ApplicationContext`).
 
 ## Screen and ViewModel mapping
 

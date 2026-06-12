@@ -61,6 +61,35 @@ class KatanaProcessorTest {
         .trimIndent(),
     )
 
+  private val generatedKatanaComponentFake =
+    SourceFile.kotlin(
+      "GeneratedKatanaComponentFake.kt",
+      """
+      package katana.generated
+      import katana.KatanaComponent
+      import androidx.lifecycle.viewmodel.CreationExtras
+      import kotlin.reflect.KClass
+
+      class KatanaComponent(val defaultExtras: CreationExtras = CreationExtras.Empty) : KatanaComponent {
+        override fun <T : Any> inject(clazz: KClass<T>): T = error("Fake")
+        override fun <T : Any> injectQualified(clazz: KClass<T>, qualifier: String?): T = error("Fake")
+      }
+      """
+        .trimIndent(),
+    )
+
+  private val androidFakes =
+    SourceFile.kotlin(
+      "AndroidFakes.kt",
+      """
+      package android.content
+      open class Context {
+        open val applicationContext: Context get() = this
+      }
+      """
+        .trimIndent(),
+    )
+
   @Test
   fun `test simple component generation`() {
     val moduleSource =
@@ -98,6 +127,7 @@ class KatanaProcessorTest {
             import kotlin.reflect.KClass
             interface KatanaComponent {
                 fun <T : Any> inject(clazz: KClass<T>): T
+                fun <T : Any> injectQualified(clazz: KClass<T>, qualifier: String?): T
                 @Composable
                 fun Provide(content: @Composable () -> Unit) { content() }
             }
@@ -247,7 +277,7 @@ class KatanaProcessorTest {
     )
     assertTrue(
       content.contains(
-        "singletonGetOrCreate(key) { owner.provide(key, componentExtras(CreationExtras.Empty)) as T }"
+        "singletonGetOrCreate(key) { owner.provide(key, componentExtras(defaultExtras)) as T }"
       ),
       "inject should route singleton bindings through root singleton cache",
     )
@@ -334,6 +364,7 @@ class KatanaProcessorTest {
             import kotlin.reflect.KClass
             interface KatanaComponent {
                 fun <T : Any> inject(clazz: KClass<T>): T
+                fun <T : Any> injectQualified(clazz: KClass<T>, qualifier: String?): T
                 @Composable
                 fun Provide(content: @Composable () -> Unit) { content() }
             }
@@ -531,6 +562,7 @@ class KatanaProcessorTest {
             import kotlin.reflect.KClass
             interface KatanaComponent {
                 fun <T : Any> inject(clazz: KClass<T>): T
+                fun <T : Any> injectQualified(clazz: KClass<T>, qualifier: String?): T
                 @Composable
                 fun Provide(content: @Composable () -> Unit) { content() }
             }
@@ -720,7 +752,9 @@ class KatanaProcessorTest {
         "AndroidContextFake.kt",
         """
         package android.content
-        open class Context
+        open class Context {
+          open val applicationContext: Context get() = this
+        }
         """
           .trimIndent(),
       )
@@ -731,7 +765,7 @@ class KatanaProcessorTest {
         """
         package android.app
         open class Activity : android.content.Context() {
-          val applicationContext: android.content.Context = android.content.Context()
+          override val applicationContext: android.content.Context = android.content.Context()
         }
         """
           .trimIndent(),
@@ -746,6 +780,7 @@ class KatanaProcessorTest {
             import kotlin.reflect.KClass
             interface KatanaComponent {
                 fun <T : Any> inject(clazz: KClass<T>): T
+                fun <T : Any> injectQualified(clazz: KClass<T>, qualifier: String?): T
                 @Composable
                 fun Provide(content: @Composable () -> Unit) { content() }
             }
@@ -1083,7 +1118,7 @@ class KatanaProcessorTest {
   }
 
   @Test
-  fun `test KatanaAndroidEntryPoint has no processor effect`() {
+  fun `test KatanaAndroidEntryPoint member injection code generation`() {
     val source =
       SourceFile.kotlin(
         "NavigatorInAndroidEntry.kt",
@@ -1091,6 +1126,20 @@ class KatanaProcessorTest {
         package katana.sample
         import katana.*
         import apps.totem.core.navigation.api.Navigator
+
+        @Module
+        class SampleModule {
+          @Provides
+          fun provideNavigator(): Navigator = object : Navigator {
+            override fun navigate(route: apps.totem.core.navigation.api.AppRoute) {}
+            override fun replace(route: apps.totem.core.navigation.api.AppRoute) {}
+            override fun pop(): Boolean = false
+          }
+        }
+
+        @KatanaApp
+        @androidx.compose.runtime.Composable
+        fun TestApp() {}
 
         @KatanaAndroidEntryPoint
         class FakeActivity {
@@ -1100,10 +1149,133 @@ class KatanaProcessorTest {
           .trimIndent(),
       )
 
+    val hiltFakes =
+      SourceFile.kotlin(
+        "HiltFakes.kt",
+        """
+            package katana
+            import androidx.compose.runtime.Composable
+            import kotlin.reflect.KClass
+            interface KatanaComponent {
+                fun <T : Any> inject(clazz: KClass<T>): T
+                fun <T : Any> injectQualified(clazz: KClass<T>, qualifier: String?): T
+                @Composable
+                fun Provide(content: @Composable () -> Unit) { content() }
+            }
+            interface ViewModelFactoryProvider {
+            fun <T : androidx.lifecycle.ViewModel> getFactory(modelClass: KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): androidx.lifecycle.ViewModelProvider.Factory
+        }
+            object KatanaCreationExtras {
+                val NAV_KEY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val COMPONENT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<KatanaComponent> {}
+                val APPLICATION_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ACTIVITY_CONTEXT = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ACTIVITY = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+                val ANDROID_ENTRY_INSTANCE = object : androidx.lifecycle.viewmodel.CreationExtras.Key<Any> {}
+            }
+            @Suppress("UNCHECKED_CAST")
+            fun <T : androidx.lifecycle.ViewModel> katanaViewModel(modelClass: KClass<T>, component: KatanaComponent, navKey: Any? = null): T {
+                return component.inject(modelClass as KClass<Any>) as T
+            }
+            @Composable fun KatanaApp(component: KatanaComponent, content: @Composable () -> Unit) {}
+        """
+          .trimIndent(),
+      )
+
+    val composeFakes =
+      SourceFile.kotlin(
+        "ComposeFakes.kt",
+        """
+        package androidx.compose.runtime
+        @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
+        annotation class Composable
+        class ProvidableCompositionLocal<T> {
+          infix fun provides(value: T): ProvidedValue<T> = ProvidedValue(this, value)
+        }
+        class ProvidedValue<T>(val local: ProvidableCompositionLocal<T>, val value: T)
+        fun <T> staticCompositionLocalOf(defaultFactory: () -> T): ProvidableCompositionLocal<T> = ProvidableCompositionLocal()
+        @Composable fun CompositionLocalProvider(vararg values: ProvidedValue<*>, content: @Composable () -> Unit) { content() }
+        fun <T> remember(calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, calculation: () -> T): T = calculation()
+        fun <T> remember(key1: Any?, key2: Any?, calculation: () -> T): T = calculation()
+        """
+          .trimIndent(),
+      )
+
+    val nav3RuntimeFakes =
+      SourceFile.kotlin(
+        "Nav3RuntimeFakes.kt",
+        """
+        package androidx.navigation3.runtime
+        interface NavKey
+        class SavedStateConfiguration
+        class NavBackStack<T>(private val delegate: MutableList<T> = mutableListOf()) {
+            val size: Int get() = delegate.size
+            fun removeLast() { if (delegate.isNotEmpty()) delegate.removeAt(delegate.lastIndex) }
+        }
+        interface EntryProviderScope<T : NavKey> { fun <K : T> entry(content: (K) -> Unit) }
+        fun <T : NavKey> rememberNavBackStack(config: Any, vararg initialBackStack: T): NavBackStack<T> = NavBackStack()
+        interface NavBackStackSerializer<T>
+        """
+          .trimIndent(),
+      )
+
+    val nav3UiFakes =
+      SourceFile.kotlin(
+        "Nav3UiFakes.kt",
+        """
+        package androidx.navigation3.ui
+        import androidx.compose.runtime.Composable
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.EntryProviderScope
+        import androidx.navigation3.runtime.NavKey
+        @Composable
+        fun NavDisplay(backStack: NavBackStack<NavKey>, onBack: () -> Unit, entryProvider: (NavKey) -> Any) {}
+        fun entryProvider(block: EntryProviderScope<NavKey>.() -> Unit): (NavKey) -> Any = { Any() }
+        """
+          .trimIndent(),
+      )
+
+    val navigationApiFakes =
+      SourceFile.kotlin(
+        "NavigationApiFakes.kt",
+        """
+        package apps.totem.core.navigation.api
+        import androidx.compose.runtime.staticCompositionLocalOf
+        import androidx.navigation3.runtime.NavBackStack
+        import androidx.navigation3.runtime.NavKey
+
+        interface AppRoute : NavKey
+
+        interface Navigator {
+            fun navigate(route: AppRoute)
+            fun replace(route: AppRoute)
+            fun pop(): Boolean
+            fun interface Factory {
+                fun create(backStack: NavBackStack<NavKey>): Navigator
+            }
+        }
+
+        val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator provided") }
+        """
+          .trimIndent(),
+      )
+
     val outputStream = ByteArrayOutputStream()
     val compilation =
       KotlinCompilation().apply {
-        sources = listOf(source, navigationApiTypeFakes, navigationImplFakes, snackbarApiTypeFakes)
+        sources =
+          listOf(
+            source,
+            navigationImplFakes,
+            snackbarApiTypeFakes,
+            hiltFakes,
+            composeFakes,
+            nav3RuntimeFakes,
+            nav3UiFakes,
+            navigationApiFakes,
+            this@KatanaProcessorTest.androidFakes,
+          )
         inheritClassPath = true
         messageOutputStream = outputStream
         configureKsp {
@@ -1114,6 +1286,28 @@ class KatanaProcessorTest {
 
     val result = compilation.compile()
     assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, outputStream.toString())
+
+    val extensionsFile =
+      compilation.kspSourcesDir.walkTopDown().find { it.name == "KatanaAndroidExtensions.kt" }
+    assertTrue(extensionsFile != null, "KatanaAndroidExtensions.kt was not generated")
+    val extensionsContent = extensionsFile.readText()
+    assertTrue(
+      extensionsContent.contains("val Context.katanaComponent: KatanaComponent"),
+      "Should generate katanaComponent extension property:\n$extensionsContent",
+    )
+
+    val injectFile =
+      compilation.kspSourcesDir.walkTopDown().find { it.name == "FakeActivity_KatanaInject.kt" }
+    assertTrue(injectFile != null, "FakeActivity_KatanaInject.kt was not generated")
+    val injectContent = injectFile.readText()
+    assertTrue(
+      injectContent.contains("fun FakeActivity.katanaInject(context: Context)"),
+      "Should generate katanaInject extension function with context since FakeActivity is not a subclass of Context:\n$injectContent",
+    )
+    assertTrue(
+      injectContent.contains("this.navigator = component.injectQualified(Navigator::class, null)"),
+      "Should inject navigator property:\n$injectContent",
+    )
   }
 
   @Test
@@ -1247,7 +1441,15 @@ class KatanaProcessorTest {
     val outputStream = ByteArrayOutputStream()
     val compilation =
       KotlinCompilation().apply {
-        sources = listOf(source, navigationApiTypeFakes, navigationImplFakes, snackbarApiTypeFakes)
+        sources =
+          listOf(
+            source,
+            navigationApiTypeFakes,
+            navigationImplFakes,
+            snackbarApiTypeFakes,
+            androidFakes,
+            generatedKatanaComponentFake,
+          )
         inheritClassPath = true
         messageOutputStream = outputStream
         configureKsp {
@@ -1339,6 +1541,7 @@ class KatanaProcessorTest {
             import kotlin.reflect.KClass
             interface KatanaComponent {
                 fun <T : Any> inject(clazz: KClass<T>): T
+                fun <T : Any> injectQualified(clazz: KClass<T>, qualifier: String?): T
                 @Composable
                 fun Provide(content: @Composable () -> Unit) { content() }
             }
@@ -1562,6 +1765,7 @@ class KatanaProcessorTest {
             import kotlin.reflect.KClass
             interface KatanaComponent {
                 fun <T : Any> inject(clazz: KClass<T>): T
+                fun <T : Any> injectQualified(clazz: KClass<T>, qualifier: String?): T
                 @Composable
                 fun Provide(content: @Composable () -> Unit) { content() }
             }

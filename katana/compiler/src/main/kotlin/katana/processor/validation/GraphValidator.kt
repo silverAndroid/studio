@@ -306,6 +306,8 @@ class GraphValidator(private val logger: KSPLogger) {
         val fallbackKey = BindingKey(qualified, null)
         val isNavigatorDependencyWithoutBinding =
           qualified == "apps.totem.core.navigation.api.Navigator" && paramQualifier == null
+        val isAndroidContextOrActivity =
+          qualified == "android.content.Context" || qualified == "android.app.Activity"
         if (
           !providedTypes.contains(qualifiedKey) &&
             !externalProviderKeys.contains(qualifiedKey) &&
@@ -313,7 +315,8 @@ class GraphValidator(private val logger: KSPLogger) {
             !externalProviderKeys.contains(fallbackKey) &&
             !localInjectables.contains(fallbackKey) &&
             !isNavKey &&
-            !isNavigatorDependencyWithoutBinding
+            !isNavigatorDependencyWithoutBinding &&
+            !isAndroidContextOrActivity
         ) {
           val message = buildString {
             append("\n[Katana] Dependency injection error!\n")

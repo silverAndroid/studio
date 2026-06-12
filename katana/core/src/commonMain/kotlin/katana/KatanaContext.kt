@@ -11,6 +11,9 @@ interface KatanaComponent {
   /** Injects/retrieves a dependency of type [T]. */
   fun <T : Any> inject(clazz: KClass<T>): T
 
+  /** Injects/retrieves a qualified dependency of type [T]. */
+  fun <T : Any> injectQualified(clazz: KClass<T>, qualifier: String?): T = inject(clazz)
+
   /** Provides this component to the Compose tree via [LocalKatanaComponent]. */
   @Composable
   fun Provide(content: @Composable () -> Unit) {

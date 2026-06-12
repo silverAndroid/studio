@@ -14,6 +14,7 @@ import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Nullability
 import com.google.devtools.ksp.symbol.Variance
 import com.google.devtools.ksp.validate
+import katana.processor.codegen.AndroidEntryPointGenerator
 import katana.processor.codegen.FeatureSubcomponentGenerator
 import katana.processor.codegen.RootComponentGenerator
 import katana.processor.metadata.MetadataSupport
@@ -36,6 +37,7 @@ class KatanaProcessor(
   private val metadataSupport = MetadataSupport(codeGenerator, logger, options)
   private val featureGenerator = FeatureSubcomponentGenerator(codeGenerator, logger)
   private val rootGenerator = RootComponentGenerator(codeGenerator)
+  private val androidEntryPointGenerator = AndroidEntryPointGenerator(codeGenerator)
 
   override fun process(resolver: Resolver): List<KSAnnotated> {
     val modules =
@@ -206,6 +208,17 @@ class KatanaProcessor(
         supportsNavigatorProvision = hasNavigationNavigatorSymbols(resolver),
         resolveKatanaAppSignature = { appFunction -> resolveKatanaAppSignature(appFunction) },
       )
+    }
+
+    val entryPoints =
+      resolver
+        .getSymbolsWithAnnotation("katana.KatanaAndroidEntryPoint")
+        .filterIsInstance<KSClassDeclaration>()
+        .filter { it.validate() }
+        .toList()
+
+    if (entryPoints.isNotEmpty()) {
+      androidEntryPointGenerator.generate(entryPoints)
     }
 
     return emptyList()

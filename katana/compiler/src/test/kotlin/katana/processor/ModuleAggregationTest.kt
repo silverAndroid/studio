@@ -25,6 +25,7 @@ class ModuleAggregationTest {
       import kotlin.reflect.KClass
       interface KatanaComponent {
           fun <T : Any> inject(clazz: KClass<T>): T
+          fun <T : Any> injectQualified(clazz: KClass<T>, qualifier: String?): T
           @Composable
           fun Provide(content: @Composable () -> Unit) { content() }
       }
@@ -323,7 +324,7 @@ class ModuleAggregationTest {
 
     // Verify root component inject path uses component-aware extras delegation
     assertTrue(
-      content.contains("owner.provide(key, componentExtras(CreationExtras.Empty)) as T"),
+      content.contains("owner.provide(key, componentExtras(defaultExtras)) as T"),
       "App component should delegate inject through component-aware extras. Content:\n$content",
     )
   }
@@ -451,7 +452,9 @@ class ModuleAggregationTest {
         "AndroidContextFake.kt",
         """
         package android.content
-        open class Context
+        open class Context {
+          open val applicationContext: Context get() = this
+        }
         """
           .trimIndent(),
       )
@@ -462,7 +465,7 @@ class ModuleAggregationTest {
         """
         package android.app
         open class Activity : android.content.Context() {
-          val applicationContext: android.content.Context = android.content.Context()
+          override val applicationContext: android.content.Context = android.content.Context()
         }
         """
           .trimIndent(),

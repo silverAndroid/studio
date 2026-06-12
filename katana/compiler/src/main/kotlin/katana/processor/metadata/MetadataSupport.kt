@@ -81,20 +81,40 @@ class MetadataSupport(
       decoded.subcomponents.forEach { item ->
         val descriptor = item.toDomain(source)
 
-        val existing =
-          descriptors.find { it.subcomponentQualifiedName == descriptor.subcomponentQualifiedName }
-        if (existing != null) {
-          if (
-            existing.sourceModuleId != descriptor.sourceModuleId ||
-              existing.exportedProviderKeys != descriptor.exportedProviderKeys ||
-              existing.singletonProviderKeys != descriptor.singletonProviderKeys ||
-              existing.exportedViewModelKeys != descriptor.exportedViewModelKeys ||
-              existing.screens != descriptor.screens ||
-              existing.requiredProviderKeys != descriptor.requiredProviderKeys
-          ) {
+        val existingIndex =
+          descriptors.indexOfFirst {
+            it.subcomponentQualifiedName == descriptor.subcomponentQualifiedName
+          }
+        if (existingIndex != -1) {
+          val existing = descriptors[existingIndex]
+          if (existing.sourceModuleId != descriptor.sourceModuleId) {
             onAggregationError(
-              "[Katana] Duplicate subcomponent descriptor '${descriptor.subcomponentQualifiedName}' from '${existing.sourceMetadata}' and '${descriptor.sourceMetadata}'."
+              "[Katana] Duplicate subcomponent descriptor '${descriptor.subcomponentQualifiedName}' across different modules: '${existing.sourceModuleId}' vs '${descriptor.sourceModuleId}'."
             )
+          } else {
+            descriptors[existingIndex] =
+              existing.copy(
+                exportedProviderKeys =
+                  (existing.exportedProviderKeys + descriptor.exportedProviderKeys)
+                    .distinct()
+                    .sorted(),
+                singletonProviderKeys =
+                  (existing.singletonProviderKeys + descriptor.singletonProviderKeys)
+                    .distinct()
+                    .sorted(),
+                exportedViewModelKeys =
+                  (existing.exportedViewModelKeys + descriptor.exportedViewModelKeys)
+                    .distinct()
+                    .sorted(),
+                screens =
+                  (existing.screens + descriptor.screens).distinctBy {
+                    "${it.packageName}.${it.name}"
+                  },
+                requiredProviderKeys =
+                  (existing.requiredProviderKeys + descriptor.requiredProviderKeys)
+                    .distinct()
+                    .sorted(),
+              )
           }
         } else {
           descriptors += descriptor
