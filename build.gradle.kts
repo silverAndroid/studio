@@ -72,6 +72,7 @@ tasks.register<ModuleGeneratorTask>("generateModule") {
   dryRun.set(providers.gradleProperty("dryRun").map { it.toBoolean() }.orElse(false))
   iconUrl.set(providers.gradleProperty("iconUrl"))
   autoMirror.set(providers.gradleProperty("autoMirror").map { it.toBoolean() }.orElse(false))
+  namespace.set(providers.gradleProperty("namespace"))
 }
 
 tasks.register<AppGeneratorTask>("generateApp") {

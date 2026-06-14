@@ -28,6 +28,8 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
 
   @get:Input @get:Optional abstract val autoMirror: Property<Boolean>
 
+  @get:Input @get:Optional abstract val namespace: Property<String>
+
   private val appsRoot = File(layout.projectDirectory.asFile, "apps")
   private val isMonorepoAppsProject = appsRoot.exists()
 
@@ -104,7 +106,9 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     }
 
     if (moduleType == ModuleType.ICON) {
-      val fixedPackageName = "dev.rururu.icons"
+      val customNamespace = namespace.orNull?.trim().orEmpty()
+      val fixedPackageName =
+        if (customNamespace.isNotEmpty()) customNamespace else "dev.rururu.icons"
       val packagePath = fixedPackageName.replace(".", "/")
       val kotlinDir = File(moduleDir, "src/commonMain/kotlin/$packagePath")
       kotlinDir.mkdirs()
@@ -202,6 +206,15 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     moduleType: ModuleType,
     submodule: SubmoduleType?,
   ): String {
+    val customNamespace = namespace.orNull?.trim().orEmpty()
+    if (customNamespace.isNotEmpty()) {
+      return if (submodule == null) {
+        customNamespace
+      } else {
+        "$customNamespace.$submodule"
+      }
+    }
+
     if (moduleType == ModuleType.ICON) {
       return "dev.rururu.icons.${toHyphenCase(moduleName.get()).replace("-", "")}"
     }
@@ -223,7 +236,7 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
         else -> moduleRelativePath
       }
 
-    val namespacePath = rawNamespacePath.replace("/", ".").replace("-", "_")
+    val namespacePath = rawNamespacePath.replace("/", ".").replace("-", "")
 
     return if (submodule == null) {
       "dev.rururu.$namespacePath"
@@ -508,6 +521,10 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     copyFile(File(sourceRoot, "gradlew.bat"), File(tmpRootDir, "gradlew.bat"))
     copyFile(File(sourceRoot, "gradle.properties"), File(tmpRootDir, "gradle.properties"))
 
+    val buildLogicSource = File(sourceRoot, "build-logic")
+    val buildLogicTarget = File(tmpRootDir, "build-logic")
+    copyDirectory(buildLogicSource, buildLogicTarget)
+
     val settingsFile = File(tmpRootDir, "settings.gradle.kts")
     val includeLines =
       includedProjects.joinToString("\n") { projectPath ->
@@ -549,8 +566,10 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
       |  }
       |}
       |
+      |includeBuild("build-logic")
+      |
       |$includeLines
-                """
+      |"""
         .trimMargin() + "\n"
     )
 
@@ -651,6 +670,25 @@ abstract class ModuleGeneratorTask @Inject constructor(private val layout: Proje
     }
     target.parentFile?.mkdirs()
     Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+  }
+
+  private fun copyDirectory(source: File, target: File) {
+    source
+      .walkTopDown()
+      .onEnter { file ->
+        val name = file.name
+        name != "build" && !name.startsWith(".")
+      }
+      .forEach { file ->
+        val relativePath = file.relativeTo(source)
+        val targetFile = File(target, relativePath.path)
+        if (file.isDirectory) {
+          targetFile.mkdirs()
+        } else {
+          targetFile.parentFile?.mkdirs()
+          Files.copy(file.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+      }
   }
 
   private fun updateSettingsModules(
