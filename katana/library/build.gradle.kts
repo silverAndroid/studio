@@ -15,13 +15,13 @@ kotlin {
   iosArm64()
   iosSimulatorArm64()
 
-  sourceSets { commonMain { dependencies { implementation(projects.core.katana.core) } } }
+  sourceSets { commonMain { dependencies { implementation(projects.katana.core) } } }
 }
 
 dependencies {
-  add("kspAndroid", projects.core.katana.compiler)
-  add("kspCommonMainMetadata", projects.core.katana.compiler)
-  add("kspIosArm64", projects.core.katana.compiler)
-  add("kspIosSimulatorArm64", projects.core.katana.compiler)
-  add("kspJvm", projects.core.katana.compiler)
+  add("kspAndroid", projects.katana.compiler)
+  add("kspCommonMainMetadata", projects.katana.compiler)
+  add("kspIosArm64", projects.katana.compiler)
+  add("kspIosSimulatorArm64", projects.katana.compiler)
+  add("kspJvm", projects.katana.compiler)
 }

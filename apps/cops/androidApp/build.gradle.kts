@@ -30,8 +30,8 @@ dependencies {
   implementation(projects.apps.cops.feature.auth.api)
   implementation(projects.apps.cops.feature.auth.impl)
   implementation(projects.apps.cops.feature.home.api)
-  implementation(projects.core.katana.core)
   implementation(projects.core.navigation.api)
+  implementation(projects.katana.core)
 
   implementation(libs.compose.material3)
 

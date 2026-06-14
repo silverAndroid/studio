@@ -12,12 +12,13 @@ kotlin {
   sourceSets {
     val desktopMain by getting {
       dependencies {
-        implementation(projects.core.katana.core)
+        implementation(projects.core.uiModel)
+        implementation(projects.katana.core)
 
         implementation(libs.compose.material3)
 
-        implementation("org.eclipse.jgit:org.eclipse.jgit:6.8.0.202311291450-r")
         implementation(compose.desktop.currentOs)
+        implementation(libs.jgit)
         implementation(libs.kotlinx.coroutines.core)
         implementation(libs.kotlinx.serialization.json)
         implementation(libs.ktor.client)
@@ -26,7 +27,7 @@ kotlin {
   }
 }
 
-dependencies { add("kspDesktop", projects.core.katana.compiler) }
+dependencies { add("kspDesktop", projects.katana.compiler) }
 
 compose.desktop {
   application {

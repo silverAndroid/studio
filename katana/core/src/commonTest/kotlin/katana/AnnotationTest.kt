@@ -28,7 +28,6 @@ class AnnotationTest {
   @Test
   fun testAnnotationsExist() {
     // These will only compile if the annotations exist and are correctly targeted
-    val app = TestApp()
     val module = TestModule()
     val viewModel = TestViewModel()
     val screen = TestScreen()

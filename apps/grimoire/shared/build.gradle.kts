@@ -31,7 +31,7 @@ kotlin {
     commonMain.dependencies {
       implementation(projects.apps.grimoire.feature.auth.ui)
       implementation(projects.apps.grimoire.feature.home.ui)
-      implementation(projects.core.katana.core)
+      implementation(projects.katana.core)
 
       implementation(libs.compose.components.resources)
       implementation(libs.compose.foundation)
@@ -48,8 +48,8 @@ kotlin {
 }
 
 dependencies {
-  add("kspAndroid", projects.core.katana.compiler)
-  add("kspCommonMainMetadata", projects.core.katana.compiler)
-  add("kspIosArm64", projects.core.katana.compiler)
-  add("kspIosSimulatorArm64", projects.core.katana.compiler)
+  add("kspAndroid", projects.katana.compiler)
+  add("kspCommonMainMetadata", projects.katana.compiler)
+  add("kspIosArm64", projects.katana.compiler)
+  add("kspIosSimulatorArm64", projects.katana.compiler)
 }

@@ -51,11 +51,11 @@ kotlin {
         implementation(projects.apps.cops.feature.home.ui)
         implementation(projects.apps.cops.shared.ui)
         implementation(projects.core)
-        implementation(projects.core.katana.core)
         implementation(projects.core.navigation.api)
         implementation(projects.core.navigation.impl)
         implementation(projects.core.snackbar.api)
         implementation(projects.core.snackbar.impl)
+        implementation(projects.katana.core)
 
         implementation(libs.compose.components.resources)
         implementation(libs.compose.foundation)
@@ -74,8 +74,8 @@ kotlin {
 }
 
 dependencies {
-  add("kspAndroid", projects.core.katana.compiler)
-  add("kspCommonMainMetadata", projects.core.katana.compiler)
-  add("kspIosArm64", projects.core.katana.compiler)
-  add("kspIosSimulatorArm64", projects.core.katana.compiler)
+  add("kspAndroid", projects.katana.compiler)
+  add("kspCommonMainMetadata", projects.katana.compiler)
+  add("kspIosArm64", projects.katana.compiler)
+  add("kspIosSimulatorArm64", projects.katana.compiler)
 }

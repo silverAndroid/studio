@@ -36,7 +36,6 @@ kotlin {
       implementation(projects.apps.cops.shared.components.button.ui)
       implementation(projects.apps.cops.shared.components.card.ui)
       implementation(projects.apps.cops.shared.ui)
-      implementation(projects.core.katana.core)
       implementation(projects.core.navigation.api)
       implementation(projects.core.snackbar.api)
       implementation(projects.core.snackbar.impl)
@@ -44,6 +43,7 @@ kotlin {
       implementation(projects.icons.arrowForward)
       implementation(projects.icons.close)
       implementation(projects.icons.remove)
+      implementation(projects.katana.core)
 
       implementation(libs.compose.components.resources)
       implementation(libs.compose.foundation)
@@ -68,10 +68,10 @@ kotlin {
 }
 
 dependencies {
-  add("kspAndroid", projects.core.katana.compiler)
-  add("kspCommonMainMetadata", projects.core.katana.compiler)
-  add("kspIosArm64", projects.core.katana.compiler)
-  add("kspIosSimulatorArm64", projects.core.katana.compiler)
+  add("kspAndroid", projects.katana.compiler)
+  add("kspCommonMainMetadata", projects.katana.compiler)
+  add("kspIosArm64", projects.katana.compiler)
+  add("kspIosSimulatorArm64", projects.katana.compiler)
 }
 
 roborazzi {

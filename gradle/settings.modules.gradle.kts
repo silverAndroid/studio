@@ -17,8 +17,8 @@ val includeCommonAppModules: (String) -> Unit = { app ->
 val includeSharedModules: () -> Unit = {
   includeIfExists(":core")
   includeIfExists(":core:forms")
-  includeIfExists(":core:katana:compiler")
-  includeIfExists(":core:katana:core")
+  includeIfExists(":katana:compiler")
+  includeIfExists(":katana:core")
   includeIfExists(":core:navigation:api")
   includeIfExists(":core:navigation:impl")
   includeIfExists(":core:snackbar:api")

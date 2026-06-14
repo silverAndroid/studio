@@ -24,7 +24,7 @@ kotlin {
 
   sourceSets {
     commonMain.dependencies {
-      implementation(projects.core.katana.core)
+      implementation(projects.katana.core)
 
       implementation(libs.kotlinx.coroutines.core)
     }

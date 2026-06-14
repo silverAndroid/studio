@@ -31,7 +31,7 @@ kotlin {
     commonMain {
       dependencies {
         implementation(projects.apps.cops.feature.auth.api)
-        implementation(projects.core.katana.core)
+        implementation(projects.katana.core)
 
         implementation(project.dependencies.platform(libs.supabase.bom))
         implementation(libs.supabase.auth)
@@ -46,8 +46,8 @@ kotlin {
 }
 
 dependencies {
-  add("kspAndroid", projects.core.katana.compiler)
-  add("kspCommonMainMetadata", projects.core.katana.compiler)
-  add("kspIosArm64", projects.core.katana.compiler)
-  add("kspIosSimulatorArm64", projects.core.katana.compiler)
+  add("kspAndroid", projects.katana.compiler)
+  add("kspCommonMainMetadata", projects.katana.compiler)
+  add("kspIosArm64", projects.katana.compiler)
+  add("kspIosSimulatorArm64", projects.katana.compiler)
 }
