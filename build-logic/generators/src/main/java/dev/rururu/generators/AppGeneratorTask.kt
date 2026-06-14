@@ -51,6 +51,8 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
       AppTemplate.ALL_TARGETS -> generateAllTargets(targetRootDir, normalizedAppName)
     }
 
+    generateAppSettings(targetRootDir, normalizedAppName)
+
     if (isDryRun) {
       println("Generated app scaffolding in dry-run mode at ${targetRootDir.absolutePath}")
       return
@@ -156,6 +158,10 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
     writeFile(File(iosDir, "README.md"), iosReadme(targetAppName))
     writeFile(File(iosDir, "iosApp/ContentView.swift"), iosContentViewSwift(targetAppName))
     writeFile(File(iosDir, "iosApp/iOSApp.swift"), iosAppSwift(targetAppName))
+  }
+
+  private fun generateAppSettings(rootDir: File, targetAppName: String) {
+    writeFile(File(rootDir, "settings.$targetAppName.gradle.kts"), appSettingsGradle(targetAppName))
   }
 
   private fun normalizeName(name: String): String = name.trim().replace("_", "-")
@@ -396,6 +402,22 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
     |}
     |"""
       .trimMargin()
+
+  private fun appSettingsGradle(targetAppName: String): String =
+    """
+    |extra["entryActiveApps"] = "$targetAppName"
+    |
+    |apply(from = "gradle/settings.modules.gradle.kts")
+    |
+    |val includeCommonAppModules =
+    |  settings.extensions.extraProperties["includeCommonAppModules"] as (String) -> Unit
+    |val includeSharedModules = settings.extensions.extraProperties["includeSharedModules"] as () -> Unit
+    |
+    |includeCommonAppModules("$targetAppName")
+    |
+    |includeSharedModules()
+    |"""
+      .trimMargin() + "\n"
 
   private fun mainActivityKt(targetAppName: String): String {
     val packageName = "dev.rururu.$targetAppName"
