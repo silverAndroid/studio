@@ -27,7 +27,7 @@ plugins {
 spotless {
   kotlin {
     target("**/*.kt")
-    targetExclude("**/build/**/*.kt")
+    targetExclude("**/build/**/*.kt", "**/venv/**/*.kt", "**/.venv/**/*.kt")
     ktlint()
       .customRuleSets(listOf("io.nlopez.compose.rules:ktlint:0.5.6"))
       .editorConfigOverride(
@@ -40,6 +40,7 @@ spotless {
   }
   kotlinGradle {
     target("**/*.gradle.kts")
+    targetExclude("**/build/**/*.gradle.kts", "**/venv/**/*.gradle.kts", "**/.venv/**/*.gradle.kts")
     ktlint()
     addStep(
       FormatterStep.create("sortDependencies", BuildGradleDependenciesSorter()) { sorter -> sorter }
@@ -48,6 +49,7 @@ spotless {
   }
   format("markdown") {
     target("**/*.md")
+    targetExclude("**/venv/**/*.md", "**/.venv/**/*.md")
     trimTrailingWhitespace()
     leadingTabsToSpaces(2)
     endWithNewline()

@@ -1,0 +1,33 @@
+CREATE TABLE conversations (
+    id TEXT NOT NULL PRIMARY KEY,
+    title TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+);
+
+CREATE TABLE messages (
+    id TEXT NOT NULL PRIMARY KEY,
+    conversationId TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    routingTierUsed TEXT,
+    createdAt INTEGER NOT NULL,
+    FOREIGN KEY (conversationId) REFERENCES conversations(id) ON DELETE CASCADE
+);
+
+insertConversation:
+INSERT INTO conversations (id, title, createdAt) VALUES (?, ?, ?);
+
+getConversations:
+SELECT * FROM conversations ORDER BY createdAt DESC;
+
+deleteConversation:
+DELETE FROM conversations WHERE id = ?;
+
+insertMessage:
+INSERT INTO messages (id, conversationId, role, content, routingTierUsed, createdAt) VALUES (?, ?, ?, ?, ?, ?);
+
+getMessagesForConversation:
+SELECT * FROM messages WHERE conversationId = ? ORDER BY createdAt ASC;
+
+clearMessagesForConversation:
+DELETE FROM messages WHERE conversationId = ?;
