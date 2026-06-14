@@ -26,6 +26,9 @@ DELETE FROM conversations WHERE id = ?;
 insertMessage:
 INSERT INTO messages (id, conversationId, role, content, routingTierUsed, createdAt) VALUES (?, ?, ?, ?, ?, ?);
 
+updateMessageContent:
+UPDATE messages SET content = ?, routingTierUsed = ? WHERE id = ?;
+
 getMessagesForConversation:
 SELECT * FROM messages WHERE conversationId = ? ORDER BY createdAt ASC;
 
