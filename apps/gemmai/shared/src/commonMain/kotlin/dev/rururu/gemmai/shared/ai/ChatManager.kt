@@ -1,13 +1,16 @@
 package dev.rururu.gemmai.shared.ai
 
+import katana.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
-class ChatManager(
+class ChatManager
+@Inject
+constructor(
   private val classifierService: ClassifierService,
-  private val onDeviceLlmService: LlmService?,
-  private val desktopLlmService: LlmService,
-  private val geminiLlmService: LlmService,
+  @OnDeviceLlm private val onDeviceLlmService: LlmService?,
+  @DesktopLlm private val desktopLlmService: LlmService,
+  @GeminiLlm private val geminiLlmService: LlmService,
 ) {
 
   fun generate(prompt: String): Flow<LlmResponseChunk> = flow {
