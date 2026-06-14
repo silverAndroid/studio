@@ -1,6 +1,7 @@
 plugins {
   alias(libs.plugins.androidApplication)
   alias(libs.plugins.composeCompiler)
+  alias(libs.plugins.ksp)
 }
 
 android {
@@ -26,6 +27,7 @@ android {
 }
 
 dependencies {
+  add("ksp", projects.katana.compiler)
   implementation(projects.apps.gemmai.shared)
 
   implementation(libs.androidx.activity.compose)

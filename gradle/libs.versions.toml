@@ -13,6 +13,7 @@ composablePreviewScanner = "0.8.1"
 composeMultiplatform = "1.10.3"
 credentials = "1.5.0"
 credentialsPlayServicesAuth = "1.5.0"
+datastore = "1.1.1"
 jellyfin-kotlin-sdk = "1.8.7"
 junit = "4.13.2"
 kotlin = "2.3.20"
@@ -25,6 +26,7 @@ ktorClientCio = "3.4.2"
 logback = "1.5.24"
 material3 = "1.10.0-alpha05"
 navigation3 = "1.0.0-alpha06"
+okio = "3.9.0"
 roborazzi = "1.59.0"
 spotless = "8.3.0"
 spotlessLib = "4.3.0"
@@ -37,6 +39,7 @@ androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "a
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx-core" }
 androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
 androidx-credentials-playServicesAuth = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentialsPlayServicesAuth" }
+androidx-datastore = { module = "androidx.datastore:datastore", version.ref = "datastore" }
 androidx-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "androidx-espresso" }
 androidx-lifecycle-runtimeCompose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
 androidx-lifecycle-viewmodelCompose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }
@@ -54,6 +57,7 @@ compose-uiTooling = { module = "org.jetbrains.compose.ui:ui-tooling", version.re
 compose-uiToolingPreview = { module = "org.jetbrains.compose.ui:ui-tooling-preview", version.ref = "composeMultiplatform" }
 jellyfin = { module = "org.jellyfin.sdk:jellyfin-core", version.ref = "jellyfin-kotlin-sdk" }
 junit = { module = "junit:junit", version.ref = "junit" }
+kinference-core = { module = "io.kinference:inference-core", version = "0.2.27" }
 kotlin-compile-testing-core = { group = "dev.zacsweers.kctfork", name = "core", version.ref = "kotlin-compile-testing" }
 kotlin-compile-testing-ksp = { group = "dev.zacsweers.kctfork", name = "ksp", version.ref = "kotlin-compile-testing" }
 kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
@@ -72,6 +76,8 @@ ktor-serverNetty = { module = "io.ktor:ktor-server-netty-jvm", version.ref = "kt
 ktor-serverTestHost = { module = "io.ktor:ktor-server-test-host-jvm", version.ref = "ktor" }
 logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 navigation3 = { module = "org.jetbrains.androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
+nobodywho-android = { module = "ai.nobodywho:nobodywho-android", version = "1.0.0" }
+okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 robolectric = { module = "org.robolectric:robolectric", version = "4.16" }
 roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
 roborazzi-composePreviewScannerSupport = { module = "io.github.takahirom.roborazzi:roborazzi-compose-preview-scanner-support", version.ref = "roborazzi" }
