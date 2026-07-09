@@ -54,6 +54,9 @@ compose-uiTooling = { module = "org.jetbrains.compose.ui:ui-tooling", version.re
 compose-uiToolingPreview = { module = "org.jetbrains.compose.ui:ui-tooling-preview", version.ref = "composeMultiplatform" }
 jellyfin = { module = "org.jellyfin.sdk:jellyfin-core", version.ref = "jellyfin-kotlin-sdk" }
 junit = { module = "junit:junit", version.ref = "junit" }
+kotest-assertions-core = { module = "io.kotest:kotest-assertions-core", version = "5.9.0" }
+kotest-property = { module = "io.kotest:kotest-property", version = "5.9.0" }
+kotest-runner-junit5 = { module = "io.kotest:kotest-runner-junit5", version = "5.9.0" }
 kotlin-compile-testing-core = { group = "dev.zacsweers.kctfork", name = "core", version.ref = "kotlin-compile-testing" }
 kotlin-compile-testing-ksp = { group = "dev.zacsweers.kctfork", name = "ksp", version.ref = "kotlin-compile-testing" }
 kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
