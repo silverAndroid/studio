@@ -1,0 +1,61 @@
+openapi: 3.0.0
+info:
+  title: Symphony Builder API
+  version: 0.0.0
+tags: []
+paths:
+  /api/v1/specs:
+    post:
+      operationId: Specs_create
+      description: Creates a new application/feature spec and converts it into Linear tickets
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TicketResult'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpecDraft'
+components:
+  schemas:
+    SpecDraft:
+      type: object
+      required:
+        - title
+        - content
+      properties:
+        title:
+          type: string
+          description: The title of the proposed feature/app
+        content:
+          type: string
+          description: The Markdown specification detailing the feature
+        edgeCases:
+          type: array
+          items:
+            type: string
+          description: Optional edge cases to flag
+    TicketResult:
+      type: object
+      required:
+        - id
+        - identifier
+        - url
+      properties:
+        id:
+          type: string
+          description: The internal ID in Linear
+        identifier:
+          type: string
+          description: The human-readable identifier, e.g. SYM-123
+        url:
+          type: string
+          description: URL to the ticket

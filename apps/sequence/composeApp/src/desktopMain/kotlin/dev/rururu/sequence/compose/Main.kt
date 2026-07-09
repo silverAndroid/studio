@@ -38,10 +38,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @KatanaViewModel
-class SequenceViewModel @Inject constructor(
-    val gitService: GitService,
-    val ollamaService: OllamaService
-)
+class SequenceViewModel
+@Inject
+constructor(val gitService: GitService, val ollamaService: OllamaService)
 
 @KatanaApp
 @Composable
@@ -51,10 +50,7 @@ fun SequenceApp() {
 }
 
 @Composable
-fun AppContent(
-  viewModel: SequenceViewModel,
-  modifier: Modifier = Modifier,
-) {
+fun AppContent(viewModel: SequenceViewModel, modifier: Modifier = Modifier) {
   var changedFiles by remember { mutableStateOf<List<String>>(emptyList()) }
   var aiResponse by remember { mutableStateOf("") }
   val coroutineScope = rememberCoroutineScope()

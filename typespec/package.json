@@ -1,0 +1,19 @@
+{
+  "name": "typespec",
+  "version": "1.0.0",
+  "description": "TypeSpec definitions for Symphony Builder",
+  "scripts": {
+    "build": "tsp compile .",
+    "generate:ts": "npx @openapitools/openapi-generator-cli generate -i output/openapi.yaml -g typescript-fetch -o ../apps/symphony-builder/src/api",
+    "generate:kotlin": "npx @openapitools/openapi-generator-cli generate -i output/openapi.yaml -g kotlin -o ../apps/symphony/shared/src/commonMain/kotlin/dev/rururu/symphony/api"
+  },
+  "dependencies": {
+    "@openapitools/openapi-generator-cli": "^2.16.3"
+  },
+  "devDependencies": {
+    "@typespec/compiler": "latest",
+    "@typespec/http": "latest",
+    "@typespec/openapi3": "latest",
+    "@typespec/rest": "latest"
+  }
+}
