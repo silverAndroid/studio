@@ -3,15 +3,23 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": "./dist/app.js",
+  "exports": {
+    ".": "./dist/app.js",
+    "./discord": "./dist/discord.js",
+    "./git-provider": "./dist/git-provider.js",
+    "./linear": "./dist/linear.js",
+    "./workflow": "./dist/workflow.js",
+    "./workspace": "./dist/workspace.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run src"
   },
   "dependencies": {
+    "@forge/contracts": "workspace:*",
     "@hono/node-server": "2.0.8",
     "hono": "4.12.29"
   },
