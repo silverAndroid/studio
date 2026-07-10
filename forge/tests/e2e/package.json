@@ -8,5 +8,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "vitest run"
+  },
+  "dependencies": {
+    "@forge/contracts": "workspace:*",
+    "@forge/orchestrator": "workspace:*",
+    "@forge/scaffolder": "workspace:*"
   }
 }
