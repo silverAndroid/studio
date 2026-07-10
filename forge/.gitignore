@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.tanstack/
+.output/
+.vite/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+workspaces/*
+!workspaces/.gitkeep

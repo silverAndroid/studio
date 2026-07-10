@@ -1,0 +1,24 @@
+FROM node:24.18.0-bookworm-slim
+
+ARG TARGETARCH
+ARG JJ_VERSION=0.43.0
+
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install --yes --no-install-recommends ca-certificates curl git && rm -rf /var/lib/apt/lists/*
+RUN case "$TARGETARCH" in amd64) JJ_ARCH=x86_64 ;; arm64) JJ_ARCH=aarch64 ;; *) exit 1 ;; esac && curl --fail --location --silent --show-error "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-${JJ_ARCH}-unknown-linux-musl.tar.gz" | tar -xz -C /usr/local/bin ./jj
+RUN npm install --global pnpm@11.11.0
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages ./packages
+COPY tests ./tests
+
+RUN pnpm install --frozen-lockfile
+RUN pnpm --filter @forge/orchestrator build
+
+EXPOSE 3001
+
+CMD ["pnpm", "--filter", "@forge/orchestrator", "start"]

@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+.tanstack
+.output
+.vite
+.env
+.env.*
+!.env.example
+workspaces/*
+!workspaces/.gitkeep
+.git

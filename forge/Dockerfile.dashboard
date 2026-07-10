@@ -1,0 +1,19 @@
+FROM node:24.18.0-bookworm-slim
+
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+
+WORKDIR /app
+
+RUN npm install --global pnpm@11.11.0
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages ./packages
+COPY tests ./tests
+
+RUN pnpm install --frozen-lockfile
+RUN pnpm --filter @forge/dashboard build
+
+EXPOSE 3000
+
+CMD ["pnpm", "--filter", "@forge/dashboard", "start"]
