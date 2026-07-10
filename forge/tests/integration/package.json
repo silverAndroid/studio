@@ -6,7 +6,12 @@
   "scripts": {
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:integration": "vitest run"
+    "test": "pnpm --filter @forge/contracts build && pnpm --filter @forge/db build && FORGE_REQUIRE_DATABASE=0 vitest run",
+    "test:integration": "pnpm --filter @forge/contracts build && pnpm --filter @forge/db build && FORGE_REQUIRE_DATABASE=1 vitest run"
+  },
+  "dependencies": {
+    "@forge/contracts": "workspace:*",
+    "@forge/db": "workspace:*",
+    "postgres": "3.4.9"
   }
 }
