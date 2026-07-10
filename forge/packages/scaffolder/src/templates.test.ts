@@ -1,12 +1,16 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { access, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createManifest } from "./manifest.js";
+import { Scaffolder } from "./scaffolder.js";
 import {
+  C3_INTEGRITY,
   C3_VERSION,
+  CREATE_START_INTEGRITY,
   CREATE_START_VERSION,
   cloudflareWorkersGenerator,
+  createProductionRegistry,
   productionGenerators,
   tanstackStartGenerator,
 } from "./templates.js";
@@ -21,12 +25,15 @@ const generate = async (
     stagingDirectory: directory,
     options,
     signal: new AbortController().signal,
+    generatedAt: "2026-06-15T12:34:56.000Z",
   });
   return { directory, manifest: await createManifest(directory) };
 };
 
 const packageAt = async (directory: string) =>
   JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as {
+    packageManager: string;
+    engines: Record<string, string>;
     scripts: Record<string, string>;
     dependencies?: Record<string, string>;
     devDependencies: Record<string, string>;
@@ -38,24 +45,49 @@ const expectPinnedPackages = (packages: Record<string, string>) => {
   }
 };
 
+const expectPinnedToolchain = (manifestPackage: {
+  packageManager: string;
+  engines: Record<string, string>;
+}) => {
+  expect(manifestPackage.packageManager).toBe("pnpm@11.11.0");
+  expect(manifestPackage.engines).toEqual({
+    node: "24.18.0",
+    pnpm: "11.11.0",
+  });
+};
+
 describe("production templates", () => {
   it("exports stable stack metadata, provenance, validations, and previews", () => {
     expect(productionGenerators).toEqual([
       tanstackStartGenerator,
       cloudflareWorkersGenerator,
     ]);
+    expect(
+      createProductionRegistry()
+        .list()
+        .map(({ metadata }) => metadata.id),
+    ).toEqual(["cloudflare-workers", "tanstack-start"]);
     expect(tanstackStartGenerator.metadata).toMatchObject({
       id: "tanstack-start",
       stacks: ["tanstack_start"],
-      provenance: { source: "npm:create-start", version: CREATE_START_VERSION },
+      provenance: {
+        source: "npm:create-start",
+        version: CREATE_START_VERSION,
+        integrity: CREATE_START_INTEGRITY,
+      },
     });
     expect(cloudflareWorkersGenerator.metadata).toMatchObject({
       id: "cloudflare-workers",
       stacks: ["cloudflare_workers"],
-      provenance: { source: "npm:create-cloudflare", version: C3_VERSION },
+      provenance: {
+        source: "npm:create-cloudflare",
+        version: C3_VERSION,
+        integrity: C3_INTEGRITY,
+      },
     });
     for (const generator of productionGenerators) {
       expect(generator.validation?.map(({ name }) => name)).toEqual([
+        "install",
         "typecheck",
         "test",
         "build",
@@ -80,7 +112,11 @@ describe("production templates", () => {
     expect(manifest.entries.map(({ path }) => path)).toEqual(
       expect.arrayContaining([
         "package.json",
-        "src/routeTree.tsx",
+        "pnpm-lock.yaml",
+        "src/app.test.ts",
+        "src/routeTree.gen.ts",
+        "src/routes/__root.tsx",
+        "src/routes/index.tsx",
         "src/router.tsx",
         "src/styles.css",
         "tsconfig.json",
@@ -88,9 +124,12 @@ describe("production templates", () => {
       ]),
     );
     const manifestPackage = await packageAt(directory);
+    expectPinnedToolchain(manifestPackage);
     expect(manifestPackage.scripts).toMatchObject({
       build: "vite build",
-      dev: "vite dev --host 0.0.0.0 --port 3000",
+      dev: "vite dev --host 0.0.0.0 --port 3000 --strictPort",
+      preview: "vite preview --host 0.0.0.0 --port 3000 --strictPort",
+      test: "vitest run",
       typecheck: "tsc --noEmit",
     });
     expectPinnedPackages(manifestPackage.dependencies ?? {});
@@ -105,28 +144,68 @@ describe("production templates", () => {
     expect(manifest.entries.map(({ path }) => path)).toEqual(
       expect.arrayContaining([
         "package.json",
+        "pnpm-lock.yaml",
         "src/index.ts",
         "test/index.spec.ts",
         "test/tsconfig.json",
         "tsconfig.json",
         "vitest.config.ts",
-        "worker-configuration.d.ts",
         "wrangler.jsonc",
       ]),
     );
     const manifestPackage = await packageAt(directory);
+    expectPinnedToolchain(manifestPackage);
     expect(manifestPackage.scripts).toMatchObject({
       build: "wrangler deploy --dry-run --outdir dist",
-      test: "vitest run",
-      typecheck: "tsc --noEmit",
+      test: "pnpm types && vitest run",
+      typecheck: "pnpm types && tsc --noEmit",
+      types:
+        "wrangler types worker-configuration.d.ts --env-interface CloudflareBindings",
     });
     expectPinnedPackages(manifestPackage.devDependencies);
     expect(
       JSON.parse(await readFile(join(directory, "wrangler.jsonc"), "utf8")),
     ).toMatchObject({
       main: "src/index.ts",
-      compatibility_date: "2026-07-10",
+      compatibility_date: "2026-06-15",
+      compatibility_flags: ["nodejs_compat"],
+      observability: {
+        enabled: true,
+        logs: { head_sampling_rate: 1 },
+        traces: { enabled: true, head_sampling_rate: 0.01 },
+      },
+      vars: { ENVIRONMENT: "development" },
     });
+  });
+
+  it.each([
+    ["tanstack-start", "tanstack_start"],
+    ["cloudflare-workers", "cloudflare_workers"],
+  ] as const)("%s returns complete dry-run metadata without output", async (id, stack) => {
+    const root = await mkdtemp(join(tmpdir(), "forge-template-dry-run-"));
+    const output = join(root, "app");
+    const result = await new Scaffolder(
+      createProductionRegistry(),
+      () => new Date("2026-06-15T12:34:56.000Z"),
+    ).generate({
+      generatorIds: [id],
+      outputDirectory: output,
+      stack,
+      capabilities: [
+        { name: "node", version: "24" },
+        { name: "pnpm", version: "11.11.0" },
+      ],
+      dryRun: true,
+    });
+    expect(result.validations.map(({ name }) => name)).toEqual([
+      "install",
+      "typecheck",
+      "test",
+      "build",
+    ]);
+    expect(result.previews).toHaveLength(1);
+    expect(result.provenance.generatedAt).toBe("2026-06-15T12:34:56.000Z");
+    await expect(access(output)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it.each(

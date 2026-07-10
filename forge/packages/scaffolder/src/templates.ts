@@ -1,13 +1,24 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { confinedPath } from "./manifest.js";
+import { GeneratorRegistry } from "./registry.js";
 import type { GeneratorDefinition } from "./types.js";
 
-export const CREATE_START_VERSION = "1.168.27";
+export const CREATE_START_VERSION = "1.6.1";
+export const CREATE_START_INTEGRITY =
+  "sha512-n/RpMFMek1zxpL+yee4QFDxdz03ERgqhmAY6ulDqoEMVlmyiPzaCfZ69XDKKxUAkWBia2L/6AGdycccQ4WxQ0g==";
 export const C3_VERSION = "2.64.0";
+export const C3_INTEGRITY =
+  "sha512-DCjA3I3HOw/UpwcIIedkhgiKo9shhM3DppaVnvrX+YJQfYpuoR5QvApoeDb6M7MjXGlvrOlEZ6NrCn1tX5B2Ag==";
 
 const packageJson = (value: Readonly<Record<string, unknown>>): string =>
   `${JSON.stringify(value, null, 2)}\n`;
+
+const capturedLockfile = (template: string): Promise<string> =>
+  readFile(
+    new URL(`../templates/${template}/pnpm-lock.yaml`, import.meta.url),
+    "utf8",
+  );
 
 const writeTemplate = async (
   stagingDirectory: string,
@@ -33,9 +44,9 @@ const tanstackFiles: Readonly<Record<string, string>> = {
     engines: { node: "24.18.0", pnpm: "11.11.0" },
     scripts: {
       build: "vite build",
-      dev: "vite dev --host 0.0.0.0 --port 3000",
-      start: "vite preview --host 0.0.0.0 --port 3000",
-      test: "vitest run --passWithNoTests",
+      dev: "vite dev --host 0.0.0.0 --port 3000 --strictPort",
+      preview: "vite preview --host 0.0.0.0 --port 3000 --strictPort",
+      test: "vitest run",
       typecheck: "tsc --noEmit",
     },
     dependencies: {
@@ -54,8 +65,22 @@ const tanstackFiles: Readonly<Record<string, string>> = {
       vitest: "4.1.10",
     },
   }),
+  "pnpm-workspace.yaml": `allowBuilds:
+  esbuild: true
+`,
+  "src/app.test.ts": `import { describe, expect, it } from "vitest";
+import { appTitle } from "./app.js";
+
+describe("app", () => {
+  it("exposes the production title", () => {
+    expect(appTitle).toBe("TanStack Start");
+  });
+});
+`,
+  "src/app.ts": `export const appTitle = "TanStack Start";
+`,
   "src/router.tsx": `import { createRouter } from "@tanstack/react-router";
-import { routeTree } from "./routeTree.js";
+import { routeTree } from "./routeTree.gen.js";
 
 export const getRouter = () =>
   createRouter({ routeTree, defaultPreload: "intent", scrollRestoration: true });
@@ -66,15 +91,41 @@ declare module "@tanstack/react-router" {
   }
 }
 `,
-  "src/routeTree.tsx": `import {
+  "src/routeTree.gen.ts": `import { Route as rootRouteImport } from "./routes/__root.js";
+import { Route as indexRouteImport } from "./routes/index.js";
+
+const IndexRoute = indexRouteImport.update({
+  id: "/",
+  path: "/",
+  getParentRoute: () => rootRouteImport,
+} as any);
+
+declare module "@tanstack/react-router" {
+  interface FileRoutesByPath {
+    "/": {
+      id: "/";
+      path: "/";
+      fullPath: "/";
+      preLoaderRoute: typeof indexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+  }
+}
+
+const rootRouteChildren = { IndexRoute };
+export const routeTree = rootRouteImport
+  ._addFileChildren(rootRouteChildren)
+  ._addFileTypes();
+`,
+  "src/routes/__root.tsx": `import {
   createRootRoute,
-  createRoute,
   HeadContent,
   Outlet,
   Scripts,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import "./styles.css";
+import { appTitle } from "../app.js";
+import "../styles.css";
 
 const RootDocument = ({ children }: { children: ReactNode }) => (
   <html lang="en">
@@ -88,21 +139,21 @@ const RootDocument = ({ children }: { children: ReactNode }) => (
   </html>
 );
 
-const rootRoute = createRootRoute({
+export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "TanStack Start" },
+      { title: appTitle },
     ],
   }),
   component: Outlet,
   shellComponent: RootDocument,
 });
+`,
+  "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
-const indexRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/",
+export const Route = createFileRoute("/")({
   component: () => (
     <main>
       <p>TanStack Start</p>
@@ -110,8 +161,6 @@ const indexRoute = createRoute({
     </main>
   ),
 });
-
-export const routeTree = rootRoute.addChildren([indexRoute]);
 `,
   "src/styles.css": `:root {
   color: #172018;
@@ -166,7 +215,16 @@ export default defineConfig({
 `,
 };
 
-const workerFiles: Readonly<Record<string, string>> = {
+const compatibilityDate = (generatedAt: string): string => {
+  const date = new Date(generatedAt);
+  if (Number.isNaN(date.valueOf()))
+    throw new Error(`Invalid generation timestamp: ${generatedAt}`);
+  return date.toISOString().slice(0, 10);
+};
+
+const workerFiles = (
+  generatedAt: string,
+): Readonly<Record<string, string>> => ({
   ".gitignore":
     "node_modules\ndist\n.wrangler\n.dev.vars\n.env\n.env.*\n!.env.example\n",
   "package.json": packageJson({
@@ -180,54 +238,76 @@ const workerFiles: Readonly<Record<string, string>> = {
       build: "wrangler deploy --dry-run --outdir dist",
       deploy: "wrangler deploy",
       dev: "wrangler dev --host 0.0.0.0 --port 8787",
-      test: "vitest run",
-      typecheck: "tsc --noEmit",
-      types: "wrangler types --env-interface Env",
+      test: "pnpm types && vitest run",
+      typecheck: "pnpm types && tsc --noEmit",
+      types:
+        "wrangler types worker-configuration.d.ts --env-interface CloudflareBindings",
     },
     devDependencies: {
-      "@cloudflare/vitest-pool-workers": "0.8.72",
-      "@cloudflare/workers-types": "4.20250726.0",
+      "@cloudflare/vitest-pool-workers": "0.18.4",
       "@types/node": "24.10.4",
       typescript: "6.0.3",
       vitest: "4.1.10",
-      wrangler: "4.35.0",
+      wrangler: "4.110.0",
     },
   }),
+  "pnpm-workspace.yaml": `allowBuilds:
+  esbuild: true
+  sharp: true
+  workerd: true
+`,
   "src/index.ts": `export default {
-  async fetch(request): Promise<Response> {
+  async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
+    console.log(JSON.stringify({
+      event: "request",
+      environment: env.ENVIRONMENT,
+      method: request.method,
+      path: url.pathname,
+    }));
     if (url.pathname === "/health") {
       return Response.json({ status: "ok" });
     }
     return new Response("Hello from Cloudflare Workers");
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<CloudflareBindings>;
 `,
-  "test/index.spec.ts": `import { env, SELF } from "cloudflare:test";
+  "test/index.spec.ts": `import { env } from "cloudflare:workers";
+import {
+  createExecutionContext,
+  waitOnExecutionContext,
+} from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index.js";
 
 const IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
 
+const request = async (path: string) => {
+  const context = createExecutionContext();
+  const response = await worker.fetch(
+    new IncomingRequest("https://example.com" + path),
+    env,
+    context,
+  );
+  await waitOnExecutionContext(context);
+  return response;
+};
+
 describe("worker", () => {
   it("returns a response through the worker pool", async () => {
-    const response = await SELF.fetch("https://example.com/");
-    expect(await response.text()).toBe("Hello from Cloudflare Workers");
+    expect(await (await request("/")).text()).toBe(
+      "Hello from Cloudflare Workers",
+    );
   });
 
   it("exposes a health response from the handler", async () => {
-    const response = await worker.fetch(
-      new IncomingRequest("https://example.com/health"),
-      env,
-      {} as ExecutionContext,
-    );
-    expect(await response.json()).toEqual({ status: "ok" });
+    expect(await (await request("/health")).json()).toEqual({ status: "ok" });
   });
 });
 `,
   "test/tsconfig.json": packageJson({
     extends: "../tsconfig.json",
-    compilerOptions: { types: ["@cloudflare/vitest-pool-workers"] },
+    compilerOptions: { types: ["@cloudflare/vitest-pool-workers/types"] },
     include: ["./**/*.ts", "../src/**/*.ts", "../worker-configuration.d.ts"],
   }),
   "tsconfig.json": packageJson({
@@ -246,34 +326,39 @@ describe("worker", () => {
       skipLibCheck: true,
       strict: true,
       target: "ES2023",
-      types: ["@cloudflare/workers-types/2023-07-01"],
+      types: ["./worker-configuration.d.ts"],
     },
     include: ["src/**/*.ts", "worker-configuration.d.ts", "vitest.config.ts"],
   }),
-  "vitest.config.ts": `import { defineWorkersConfig } from "@cloudflare/vitest-pool-workers/config";
+  "vitest.config.ts": `import { cloudflareTest } from "@cloudflare/vitest-pool-workers";
+import { defineConfig } from "vitest/config";
 
-export default defineWorkersConfig({
-  test: {
-    poolOptions: {
-      workers: { wrangler: { configPath: "./wrangler.jsonc" } },
-    },
-  },
+export default defineConfig({
+  plugins: [
+    cloudflareTest({
+      wrangler: { configPath: "./wrangler.jsonc" },
+    }),
+  ],
 });
-`,
-  "worker-configuration.d.ts": `interface Env {}
 `,
   "wrangler.jsonc": `${JSON.stringify(
     {
       $schema: "node_modules/wrangler/config-schema.json",
       name: "forge-cloudflare-worker",
       main: "src/index.ts",
-      compatibility_date: "2026-07-10",
-      observability: { enabled: true },
+      compatibility_date: compatibilityDate(generatedAt),
+      compatibility_flags: ["nodejs_compat"],
+      observability: {
+        enabled: true,
+        logs: { head_sampling_rate: 1 },
+        traces: { enabled: true, head_sampling_rate: 0.01 },
+      },
+      vars: { ENVIRONMENT: "development" },
     },
     null,
     2,
   )}\n`,
-};
+});
 
 export const tanstackStartGenerator: GeneratorDefinition = {
   metadata: {
@@ -282,12 +367,28 @@ export const tanstackStartGenerator: GeneratorDefinition = {
     description: "Minimal strict-TypeScript TanStack Start application",
     version: "1.0.0",
     stacks: ["tanstack_start"],
-    requiredCapabilities: [{ name: "node", version: "24" }],
-    provenance: { source: "npm:create-start", version: CREATE_START_VERSION },
+    requiredCapabilities: [
+      { name: "node", version: "24" },
+      { name: "pnpm", version: "11.11.0" },
+    ],
+    provenance: {
+      source: "npm:create-start",
+      version: CREATE_START_VERSION,
+      integrity: CREATE_START_INTEGRITY,
+    },
   },
-  generate: ({ stagingDirectory, signal }) =>
-    writeTemplate(stagingDirectory, signal, tanstackFiles),
+  async generate({ stagingDirectory, signal }) {
+    await writeTemplate(stagingDirectory, signal, {
+      ...tanstackFiles,
+      "pnpm-lock.yaml": await capturedLockfile("tanstack-start"),
+    });
+  },
   validation: [
+    {
+      name: "install",
+      executable: "pnpm",
+      args: ["install", "--frozen-lockfile"],
+    },
     { name: "typecheck", executable: "pnpm", args: ["typecheck"] },
     { name: "test", executable: "pnpm", args: ["test"] },
     { name: "build", executable: "pnpm", args: ["build"] },
@@ -312,15 +413,28 @@ export const cloudflareWorkersGenerator: GeneratorDefinition = {
     description: "Minimal strict-TypeScript Cloudflare Worker with tests",
     version: "1.0.0",
     stacks: ["cloudflare_workers"],
-    requiredCapabilities: [{ name: "node", version: "24" }],
+    requiredCapabilities: [
+      { name: "node", version: "24" },
+      { name: "pnpm", version: "11.11.0" },
+    ],
     provenance: {
       source: "npm:create-cloudflare",
       version: C3_VERSION,
+      integrity: C3_INTEGRITY,
     },
   },
-  generate: ({ stagingDirectory, signal }) =>
-    writeTemplate(stagingDirectory, signal, workerFiles),
+  async generate({ stagingDirectory, signal, generatedAt }) {
+    await writeTemplate(stagingDirectory, signal, {
+      ...workerFiles(generatedAt),
+      "pnpm-lock.yaml": await capturedLockfile("cloudflare-workers"),
+    });
+  },
   validation: [
+    {
+      name: "install",
+      executable: "pnpm",
+      args: ["install", "--frozen-lockfile"],
+    },
     { name: "typecheck", executable: "pnpm", args: ["typecheck"] },
     { name: "test", executable: "pnpm", args: ["test"] },
     { name: "build", executable: "pnpm", args: ["build"] },
@@ -337,3 +451,9 @@ export const productionGenerators = [
   tanstackStartGenerator,
   cloudflareWorkersGenerator,
 ] as const satisfies readonly GeneratorDefinition[];
+
+export const createProductionRegistry = (): GeneratorRegistry => {
+  const registry = new GeneratorRegistry();
+  for (const generator of productionGenerators) registry.register(generator);
+  return registry;
+};
