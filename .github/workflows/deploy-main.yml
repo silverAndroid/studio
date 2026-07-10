@@ -1,0 +1,15 @@
+name: Deploy (main)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy-placeholder:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deployment placeholder
+        run: echo "Main deployment workflow scaffolded. Add deploy steps here."
