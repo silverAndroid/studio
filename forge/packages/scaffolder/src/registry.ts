@@ -20,6 +20,14 @@ const capabilityMatches = (
   );
 };
 
+const describeCapability = (capability: CapabilityRequirement): string => {
+  const version = capability.version ? `@${capability.version}` : "";
+  const attributes = Object.entries(capability.attributes ?? {})
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, value]) => `${key}=${value}`);
+  return `${capability.name}${version}${attributes.length > 0 ? `[${attributes.join(",")}]` : ""}`;
+};
+
 export class GeneratorRegistry {
   readonly #generators = new Map<string, GeneratorDefinition>();
 
@@ -65,7 +73,7 @@ export class GeneratorRegistry {
     );
     if (missingCapabilities.length > 0)
       reasons.push(
-        `Missing capabilities: ${missingCapabilities.map(({ name }) => name).join(", ")}`,
+        `Missing capabilities: ${missingCapabilities.map(describeCapability).join(", ")}`,
       );
     const custom = generator.isApplicable?.(context);
     if (custom === false)

@@ -54,6 +54,7 @@ const executeGenerator = async (
   stagingDirectory: string,
   options: Readonly<Record<string, unknown>>,
   signal: AbortSignal,
+  generatedAt: string,
 ): Promise<GenerationManifest> => {
   if (signal.aborted) throw abortError(signal);
   const aborted = new Promise<never>((_resolve, reject) => {
@@ -62,7 +63,7 @@ const executeGenerator = async (
     });
   });
   await Promise.race([
-    generator.generate({ stagingDirectory, options, signal }),
+    generator.generate({ stagingDirectory, options, signal, generatedAt }),
     aborted,
   ]);
   if (signal.aborted) throw abortError(signal);
@@ -129,10 +130,14 @@ const promoteCustomizedOutput = async (
 };
 
 export class Scaffolder {
-  constructor(readonly registry: GeneratorRegistry) {}
+  constructor(
+    readonly registry: GeneratorRegistry,
+    readonly clock: () => Date = () => new Date(),
+  ) {}
 
   async generate(request: GenerationRequest): Promise<GenerationResult> {
     const outputDirectory = resolve(request.outputDirectory);
+    const generatedAt = request.generatedAt ?? this.clock().toISOString();
     if (outputDirectory === resolve(dirname(outputDirectory)))
       throw new Error("Refusing to generate into a filesystem root");
     const options = request.options ?? {};
@@ -164,6 +169,7 @@ export class Scaffolder {
           generatorStage,
           options,
           operation.signal,
+          generatedAt,
         );
         await mergeManifest(generatorStage, staging, manifest, mergedEntries);
         await rm(generatorStage, { recursive: true, force: true });
@@ -175,7 +181,7 @@ export class Scaffolder {
           generatorId: metadata.id,
           ...metadata.provenance,
         })),
-        generatedAt: request.generatedAt ?? new Date().toISOString(),
+        generatedAt,
         manifestSha256: manifest.sha256,
       };
       const result: GenerationResult = {

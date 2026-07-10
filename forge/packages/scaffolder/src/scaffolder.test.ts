@@ -52,6 +52,33 @@ describe("generator registry", () => {
     ).toBe(true);
   });
 
+  it("reports deterministic capability diagnostics with versions and attributes", () => {
+    const registry = new GeneratorRegistry().register(
+      createFixtureGenerator({
+        id: "web",
+        stack: "tanstack_start",
+        files: { "app.ts": "export {};\n" },
+        requiredCapabilities: [
+          {
+            name: "runtime",
+            version: "24",
+            attributes: { platform: "darwin", architecture: "arm64" },
+          },
+          { name: "pnpm", version: "11.11.0" },
+        ],
+      }),
+    );
+    expect(
+      registry.applicability("web", {
+        stack: "tanstack_start",
+        options: {},
+        capabilities: [],
+      }).reasons,
+    ).toEqual([
+      "Missing capabilities: runtime@24[architecture=arm64,platform=darwin], pnpm@11.11.0",
+    ]);
+  });
+
   it("rejects duplicate registrations and declared composition conflicts", () => {
     const registry = new GeneratorRegistry();
     registry.register(
@@ -77,6 +104,30 @@ describe("generator registry", () => {
 });
 
 describe("scaffolder generation", () => {
+  it("injects one clock value into generation and provenance", async () => {
+    const root = await temporaryRoot();
+    const observed: string[] = [];
+    const generator: GeneratorDefinition = {
+      ...fixture("clock", { "app.ts": "export {};\n" }),
+      async generate(context) {
+        observed.push(context.generatedAt);
+        await fixture("inner", { "app.ts": "export {};\n" }).generate(context);
+      },
+    };
+    const scaffolder = new Scaffolder(
+      new GeneratorRegistry().register(generator),
+      () => new Date("2026-06-15T12:34:56.000Z"),
+    );
+    const result = await scaffolder.generate({
+      generatorIds: ["clock"],
+      outputDirectory: join(root, "clock"),
+      stack: "tanstack_start",
+      dryRun: true,
+    });
+    expect(observed).toEqual(["2026-06-15T12:34:56.000Z"]);
+    expect(result.provenance.generatedAt).toBe("2026-06-15T12:34:56.000Z");
+  });
+
   it("generates deterministic manifests and captures preview and provenance", async () => {
     const root = await temporaryRoot();
     const generator = createFixtureGenerator({
@@ -242,9 +293,11 @@ describe("scaffolder generation", () => {
         async ({ outputDirectory, signal: operationSignal }) => {
           markStarted();
           await new Promise<void>((resolve) => {
-            operationSignal.addEventListener("abort", () => resolve(), {
-              once: true,
-            });
+            if (operationSignal.aborted) resolve();
+            else
+              operationSignal.addEventListener("abort", () => resolve(), {
+                once: true,
+              });
           });
           await new Promise((resolve) => setTimeout(resolve, 20));
           await mkdir(outputDirectory, { recursive: true });

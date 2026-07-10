@@ -51,6 +51,7 @@ export interface GenerationContext {
   readonly stagingDirectory: string;
   readonly options: Readonly<Record<string, unknown>>;
   readonly signal: AbortSignal;
+  readonly generatedAt: string;
 }
 
 export type ValidationCommand = Readonly<{
