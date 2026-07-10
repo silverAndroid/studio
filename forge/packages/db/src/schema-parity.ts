@@ -119,7 +119,7 @@ const requiredChecks = [
   "input_tokens >= 0",
   "output_tokens >= 0",
   "cost_usd >=",
-  "\"position\" >= 0",
+  '"position" >= 0',
   "jsonb_array_length(option_ids) > 0",
   "platform = 'darwin'",
   "architecture = any",
@@ -200,6 +200,16 @@ export const validateSchemaParity = async (
     );
   }
 
+  const checkRows = await sql<{ definition: string }[]>`
+    SELECT pg_get_constraintdef(k.oid) AS definition
+    FROM pg_constraint k
+    JOIN pg_class c ON c.oid = k.conrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = current_schema()
+      AND k.contype = 'c'
+    ORDER BY c.relname, k.conname
+  `;
+
   const indexRows = await sql<{ index_name: string }[]>`
     SELECT i.relname AS index_name
     FROM pg_index x
@@ -216,7 +226,9 @@ export const validateSchemaParity = async (
   if (actualIndexes.length !== nonConstraintIndexes.length) {
     throw new Error("PostgreSQL indexes diverge from the schema manifest");
   }
-  const definitions = checkRows.map((row) => row.definition).join("\n");
+  const definitions = checkRows
+    .map((row) => row.definition.toLowerCase())
+    .join("\n");
   for (const required of requiredChecks) {
     if (!definitions.includes(required)) {
       throw new Error(`PostgreSQL check constraint is missing: ${required}`);
