@@ -1,14 +1,9 @@
 import { type ChildProcess, fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { parseChildIpc, parseParentIpc } from "./ipc.js";
+import { isJsonValue, parseChildIpc, parseParentIpc } from "./ipc.js";
 import { BudgetExceededError, BudgetTracker } from "./routing.js";
-import type {
-  ChildToParentIpc,
-  JsonValue,
-  ParentToChildIpc,
-  RuntimeBudgets,
-} from "./types.js";
+import type { ChildToParentIpc, JsonValue, RuntimeBudgets } from "./types.js";
 
 export interface ChildHandle {
   connected: boolean;
@@ -203,6 +198,8 @@ export class AgentSession extends EventEmitter {
     }
     try {
       this.budget.assertAvailable();
+      if (!isJsonValue(request.input))
+        throw new Error("Tool request input is not JSON");
       const result = await handler(request.input, {
         runId: this.runId,
         requestId: request.requestId,
@@ -240,7 +237,7 @@ export class AgentSession extends EventEmitter {
     };
   }
 
-  private send(message: ParentToChildIpc): void {
+  private send(message: unknown): void {
     const parsed = parseParentIpc(message);
     if (!this.child.connected) {
       this.fail("Agent child IPC channel is disconnected");

@@ -1,5 +1,6 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
+import { parseParentIpc } from "./ipc.js";
 import {
   PiCodingAgentAdapter,
   type PiSdkSessionFactoryInput,
@@ -15,10 +16,11 @@ class MessageQueue implements AsyncIterable<ParentToChildIpc> {
     (result: IteratorResult<ParentToChildIpc>) => void
   > = [];
 
-  push(message: ParentToChildIpc): void {
+  push(message: unknown): void {
+    const parsed = parseParentIpc(message);
     const waiter = this.waiters.shift();
-    if (waiter) waiter({ value: message, done: false });
-    else this.values.push(message);
+    if (waiter) waiter({ value: parsed, done: false });
+    else this.values.push(parsed);
   }
 
   [Symbol.asyncIterator](): AsyncIterator<ParentToChildIpc> {
@@ -39,14 +41,16 @@ const base = () => ({
   sentAt: "2026-07-10T12:00:00.000Z",
 });
 
-const start: Extract<ParentToChildIpc, { type: "session.start" }> = {
+const parsedStart = parseParentIpc({
   ...base(),
   type: "session.start",
   sessionId: SESSION_ID,
   systemPrompt: "Forge system prompt",
   input: "Continue the approved plan",
   resume: true,
-};
+});
+if (parsedStart.type !== "session.start") throw new Error("Invalid test start");
+const start = parsedStart;
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void;

@@ -1,3 +1,5 @@
+export type { ChildToParentIpc, ParentToChildIpc } from "@forge/contracts";
+
 export type JsonValue =
   | null
   | boolean
@@ -12,28 +14,6 @@ export interface RuntimeUsage {
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
-}
-
-export interface RuntimeBudgets {
-  maxInputTokens: number;
-  maxOutputTokens: number;
-  maxCostUsd: number;
-  maxDurationMs: number;
-}
-
-export interface ModelPolicy {
-  allowed: readonly string[];
-  denied: readonly string[];
-  requiredCapabilities: readonly string[];
-  maxFallbacks: number;
-}
-
-export interface ModelDescriptor {
-  id: string;
-  provider: string;
-  capabilities: readonly string[];
-  contextTokens: number;
-  maxOutputTokens: number;
 }
 
 export interface PromptOption {
@@ -84,70 +64,27 @@ export interface RuntimePlan {
   createdAt: string;
 }
 
-interface IpcBase {
-  protocolVersion: 1;
-  messageId: string;
-  runId: string;
-  sentAt: string;
+export interface RuntimeBudgets {
+  maxInputTokens: number;
+  maxOutputTokens: number;
+  maxCostUsd: number;
+  maxDurationMs: number;
 }
 
-export type ParentToChildIpc =
-  | (IpcBase & {
-      type: "session.start";
-      sessionId: string;
-      systemPrompt: string;
-      input: string;
-      resume: boolean;
-    })
-  | (IpcBase & {
-      type: "session.answer";
-      promptId: string;
-      optionIds: string[];
-      text?: string;
-    })
-  | (IpcBase & {
-      type: "tool.result";
-      requestId: string;
-      ok: boolean;
-      result?: JsonValue;
-      error?: string;
-    })
-  | (IpcBase & { type: "session.cancel"; reason: string })
-  | (IpcBase & { type: "session.shutdown" });
+export interface ModelPolicy {
+  allowed: readonly string[];
+  denied: readonly string[];
+  requiredCapabilities: readonly string[];
+  maxFallbacks: number;
+}
 
-export type ChildToParentIpc =
-  | (IpcBase & { type: "session.ready"; sessionId: string })
-  | (IpcBase & {
-      type: "session.message";
-      role: "assistant" | "tool";
-      content: string;
-    })
-  | (IpcBase & { type: "session.summary"; content: string })
-  | (IpcBase & { type: "session.prompt"; prompt: RuntimePrompt })
-  | (IpcBase & { type: "session.plan"; plan: RuntimePlan })
-  | (IpcBase & {
-      type: "tool.request";
-      requestId: string;
-      name: string;
-      input: JsonValue;
-    })
-  | (IpcBase & {
-      type: "command.request";
-      commandId: string;
-      command: {
-        executable: string;
-        args: string[];
-        cwd: string;
-        envKeys: string[];
-        reason: string;
-      };
-    })
-  | (IpcBase & { type: "usage" } & RuntimeUsage)
-  | (IpcBase & {
-      type: "session.completed";
-      outcome: "completed" | "cancelled" | "failed";
-      error?: string;
-    });
+export interface ModelDescriptor {
+  id: string;
+  provider: string;
+  capabilities: readonly string[];
+  contextTokens: number;
+  maxOutputTokens: number;
+}
 
 export interface TranscriptMessage {
   id: string;

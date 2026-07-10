@@ -26,6 +26,9 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: 0.80.6
         version: 0.80.6(ws@8.21.0)(zod@4.4.3)
+      '@forge/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/contracts:
     dependencies:
@@ -81,6 +84,9 @@ importers:
       '@forge/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@forge/db':
+        specifier: workspace:*
+        version: link:../db
       '@hono/node-server':
         specifier: 2.0.8
         version: 2.0.8(hono@4.12.29)
@@ -106,7 +112,17 @@ importers:
         specifier: workspace:*
         version: link:../../packages/contracts
 
-  tests/e2e: {}
+  tests/e2e:
+    dependencies:
+      '@forge/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@forge/orchestrator':
+        specifier: workspace:*
+        version: link:../../packages/orchestrator
+      '@forge/scaffolder':
+        specifier: workspace:*
+        version: link:../../packages/scaffolder
 
   tests/integration:
     dependencies:

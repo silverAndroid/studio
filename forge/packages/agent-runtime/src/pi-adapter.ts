@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { parseChildIpc, parseParentIpc } from "./ipc.js";
 import type {
-  ChildToParentIpc,
   ParentToChildIpc,
   RuntimePlan,
   RuntimePrompt,
@@ -86,7 +85,7 @@ export const runAgentChild = (
   let started = false;
   let runId = "";
 
-  const send = (message: ChildToParentIpc): void => {
+  const send = (message: unknown): void => {
     const parsed = parseChildIpc(message);
     if (!channel.send) throw new Error("Agent child requires an IPC channel");
     channel.send(parsed, (error) => {
