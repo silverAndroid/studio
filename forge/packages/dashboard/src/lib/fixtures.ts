@@ -16,7 +16,7 @@ import {
   WorkflowDocumentSchema,
   WorkspaceDiffSchema,
   WorkspaceIdSchema,
-} from "../../../contracts/src/index.ts";
+} from "@forge/contracts";
 
 export const issue = buildIssue();
 export const run = buildRun({

@@ -6,12 +6,13 @@ import {
   PlanSchema,
   PreviewSchema,
   PromptSchema,
+  RunControlResponseSchema,
   RunnerSchema,
   RunPageSchema,
   RunSchema,
   WorkflowDocumentSchema,
   WorkspaceDiffSchema,
-} from "../../../contracts/src/index.ts";
+} from "@forge/contracts";
 
 type Schema<T> = { parse(value: unknown): T };
 type Output<T> = T extends Schema<infer Value> ? Value : never;
@@ -78,6 +79,19 @@ export const api = {
   metrics: () => request("/metrics", MetricsSchema),
   preview: (previewId: string) =>
     request(`/previews/${encodeURIComponent(previewId)}`, PreviewSchema),
+  controlRun: (
+    runId: string,
+    body: {
+      action: "start" | "stop" | "retry";
+      expectedState?: Run["state"];
+      idempotencyKey: string;
+    },
+  ) =>
+    request(
+      `/runs/${encodeURIComponent(runId)}/control`,
+      RunControlResponseSchema,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
   decide: (path: string, body: unknown) =>
     request(
       path,

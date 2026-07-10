@@ -1,4 +1,4 @@
-import { EventEnvelopeSchema } from "../../../contracts/src/index.ts";
+import { EventEnvelopeSchema } from "@forge/contracts";
 import type { EventEnvelope } from "./client";
 
 export type LiveRunState = {

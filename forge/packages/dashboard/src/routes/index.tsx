@@ -1,17 +1,24 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { Panel, Stat, Status } from "../components/ui";
+import { api, type Issue, type Run } from "../lib/client";
+import {
+  initialLiveRunState,
+  pendingActionCount,
+  reduceRunEvent,
+  streamRunEvents,
+} from "../lib/events";
 import {
   approval,
   diff,
   files,
-  issue,
+  issue as fixtureIssue,
+  output as fixtureOutput,
+  run as fixtureRun,
   metrics,
-  output,
   plan,
   preview,
   prompt,
-  run,
   runners,
   workflow,
 } from "../lib/fixtures";
@@ -24,10 +31,74 @@ const formatTime = (milliseconds: number | null) =>
   milliseconds === null ? "—" : `${Math.round(milliseconds / 60000)}m`;
 
 function Dashboard() {
-  const [notice, setNotice] = useState("3 actions need your attention");
+  const [notice, setNotice] = useState("Loading Forge activity");
   const [answer, setAnswer] = useState("");
   const [workflowSource, setWorkflowSource] = useState(workflow.source);
+  const [currentIssue, setCurrentIssue] = useState<Issue>(fixtureIssue);
+  const [currentRun, setCurrentRun] = useState<Run>(fixtureRun);
+  const [live, dispatchEvent] = useReducer(reduceRunEvent, initialLiveRunState);
+  const liveRef = useRef(live);
+  liveRef.current = live;
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([api.issues(), api.runs()])
+      .then(([issues, runs]) => {
+        if (!active) return;
+        const nextRun = runs.items[0];
+        const nextIssue = nextRun
+          ? issues.items.find(({ id }) => id === nextRun.issueId)
+          : issues.items[0];
+        if (nextRun) setCurrentRun(nextRun);
+        if (nextIssue) setCurrentIssue(nextIssue);
+        setNotice(
+          nextRun
+            ? `Loaded ${runs.items.length} run${runs.items.length === 1 ? "" : "s"}`
+            : "No persisted runs yet",
+        );
+      })
+      .catch((error: unknown) => {
+        if (active)
+          setNotice(
+            `Using development fixtures: ${error instanceof Error ? error.message : "API unavailable"}`,
+          );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void streamRunEvents(
+      currentRun.id,
+      () => liveRef.current.lastSequence,
+      dispatchEvent,
+      controller.signal,
+    );
+    return () => controller.abort();
+  }, [currentRun.id]);
+
   const act = (message: string) => setNotice(message);
+  const control = async (action: "start" | "stop" | "retry") => {
+    try {
+      const result = await api.controlRun(currentRun.id, {
+        action,
+        expectedState: currentRun.state,
+        idempotencyKey: crypto.randomUUID(),
+      });
+      setCurrentRun(result.run);
+      setNotice(
+        result.accepted ? `${action} accepted` : `${action} already applied`,
+      );
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : `${action} failed`);
+    }
+  };
+  const output = live.logs.length > 0 ? live.logs : fixtureOutput;
+  const issue = currentIssue;
+  const run = currentRun;
+  const pending = pendingActionCount(live);
 
   return (
     <main id="main-content" tabIndex={-1}>
@@ -37,14 +108,16 @@ function Dashboard() {
           <h1>Build activity</h1>
         </div>
         <div className="notification" role="status" aria-live="polite">
-          <span>3</span>
+          <span>{pending}</span>
           {notice}
         </div>
       </header>
 
       <section className="hero" id="overview" aria-labelledby="overview-title">
         <div>
-          <Status tone="warning">Awaiting approval</Status>
+          <Status tone={run.state === "succeeded" ? "good" : "warning"}>
+            {live.state ?? run.state.replaceAll("_", " ")}
+          </Status>
           <h2 id="overview-title">{issue.title}</h2>
           <p>{issue.description}</p>
         </div>
@@ -75,7 +148,7 @@ function Dashboard() {
               <button
                 type="button"
                 className="quiet"
-                onClick={() => act("Stop request queued")}
+                onClick={() => void control("stop")}
               >
                 Stop
               </button>

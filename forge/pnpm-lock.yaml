@@ -38,6 +38,9 @@ importers:
 
   packages/dashboard:
     dependencies:
+      '@forge/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@tanstack/react-router':
         specifier: 1.170.17
         version: 1.170.17(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
