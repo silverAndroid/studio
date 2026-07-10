@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./dist/app.js",
+    "./coordinator": "./dist/coordinator.js",
     "./discord": "./dist/discord.js",
     "./git-provider": "./dist/git-provider.js",
     "./linear": "./dist/linear.js",
@@ -20,6 +21,7 @@
   },
   "dependencies": {
     "@forge/contracts": "workspace:*",
+    "@forge/db": "workspace:*",
     "@hono/node-server": "2.0.8",
     "hono": "4.12.29"
   },
