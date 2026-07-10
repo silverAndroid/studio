@@ -293,9 +293,11 @@ describe("scaffolder generation", () => {
         async ({ outputDirectory, signal: operationSignal }) => {
           markStarted();
           await new Promise<void>((resolve) => {
-            operationSignal.addEventListener("abort", () => resolve(), {
-              once: true,
-            });
+            if (operationSignal.aborted) resolve();
+            else
+              operationSignal.addEventListener("abort", () => resolve(), {
+                once: true,
+              });
           });
           await new Promise((resolve) => setTimeout(resolve, 20));
           await mkdir(outputDirectory, { recursive: true });
