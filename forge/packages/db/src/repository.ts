@@ -123,6 +123,16 @@ export interface StoredRun {
   updatedAt: Date;
 }
 
+export interface UpdateRunStateInput {
+  id: RunId;
+  expectedState: RunState;
+  state: RunState;
+  waitReason?: string | null;
+  retryAt?: Date | null;
+  retryFromState?: RunState | null;
+  failureCode?: string | null;
+}
+
 export interface AppendEventInput {
   id?: EventEnvelope["id"];
   runId: RunId;
@@ -197,6 +207,7 @@ export interface ForgeTransaction {
   createRun(input: NewRun): Promise<StoredRun>;
   getRun(id: RunId): Promise<StoredRun | null>;
   listRuns(cursor?: RunId, limit?: number): Promise<StoredPage<StoredRun>>;
+  updateRunState(input: UpdateRunStateInput): Promise<StoredRun | null>;
   appendEvent(input: AppendEventInput): Promise<EventEnvelope>;
   replayEvents(runId: RunId, afterSequence?: number): Promise<EventEnvelope[]>;
   answerPrompt(input: PromptAnswerInput): Promise<FirstAnswerResult>;
@@ -494,6 +505,27 @@ class PostgresTransaction implements ForgeTransaction {
           LIMIT ${limit + 1}
         `;
     return page(rows.map(mapRun), limit);
+  }
+
+  async updateRunState(input: UpdateRunStateInput): Promise<StoredRun | null> {
+    const terminal = ["succeeded", "failed", "stopped"].includes(input.state);
+    const [row] = await this.sql<RunRow[]>`
+      UPDATE runs
+      SET state = ${input.state},
+          wait_reason = ${input.waitReason ?? null},
+          retry_at = ${input.retryAt ?? null},
+          retry_from_state = ${input.retryFromState ?? null},
+          failure_code = ${input.failureCode ?? null},
+          started_at = CASE
+            WHEN ${input.state} = 'preparing' THEN COALESCE(started_at, now())
+            ELSE started_at
+          END,
+          finished_at = CASE WHEN ${terminal} THEN now() ELSE NULL END,
+          updated_at = now()
+      WHERE id = ${input.id} AND state = ${input.expectedState}
+      RETURNING *
+    `;
+    return row ? mapRun(row) : null;
   }
 
   async appendEvent(input: AppendEventInput): Promise<EventEnvelope> {

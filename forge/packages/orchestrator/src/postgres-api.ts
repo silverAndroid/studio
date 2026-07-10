@@ -28,7 +28,7 @@ const issueResponse = (issue: StoredIssue) =>
     updatedAt: issue.updatedAt.toISOString(),
   });
 
-const runResponse = (run: StoredRun) =>
+export const runResponse = (run: StoredRun) =>
   RunSchema.parse({
     id: run.id,
     issueId: run.issueId,
