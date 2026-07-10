@@ -3,8 +3,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  ApprovalIdSchema,
   EventEnvelopeSchema,
   IssueIdSchema,
+  PlanIdSchema,
   PromptIdSchema,
   RunIdSchema,
 } from "@forge/contracts";
@@ -14,6 +16,7 @@ import {
   listAppliedMigrations,
   migrateDown,
   migrateUp,
+  PostgresDecisionRepository,
   PostgresForgeRepository,
   redactedJson,
   validateSchemaParity,
@@ -31,6 +34,7 @@ const integration = describe.skipIf(!databaseUrl);
 integration("PostgreSQL persistence", () => {
   let sql: Sql;
   let repository!: ForgeRepository;
+  let decisions!: PostgresDecisionRepository;
   const schema = `forge_test_${randomUUID().replaceAll("-", "")}`;
 
   beforeAll(async () => {
@@ -96,6 +100,7 @@ integration("PostgreSQL persistence", () => {
 
     expect((await migrateUp(sql)).applied).toEqual(["1_initial"]);
     repository = new PostgresForgeRepository(sql);
+    decisions = new PostgresDecisionRepository(sql);
   });
 
   it("matches Drizzle columns and the constraint/index parity manifest", async () => {
@@ -462,6 +467,109 @@ integration("PostgreSQL persistence", () => {
       SELECT status FROM prompts WHERE id = ${prompts[0].id}
     `;
     expect(expired?.status).toBe("expired");
+  });
+
+  it("persists prompts, plan decisions, and one-time command approvals", async () => {
+    const issue = await createIssue(repository, "decisions");
+    const run = await repository.createRun({ issueId: issue.id });
+    const promptId = PromptIdSchema.parse(randomUUID());
+    const prompt = await decisions.createPrompt({
+      id: promptId,
+      runId: run.id,
+      kind: "choice",
+      question: "Choose a stack",
+      options: [
+        { id: "web", label: "Web" },
+        { id: "worker", label: "Worker", description: "Cloudflare Worker" },
+      ],
+      allowFreeText: true,
+    });
+    expect(prompt.options.map(({ id }) => id)).toEqual(["web", "worker"]);
+    await repository.answerPrompt({
+      promptId,
+      idempotencyKey: randomUUID(),
+      actor: "user",
+      source: "forge",
+      optionIds: ["web"],
+    });
+    await expect(decisions.getPrompt(promptId)).resolves.toMatchObject({
+      status: "answered",
+    });
+
+    const planId = PlanIdSchema.parse(randomUUID());
+    await decisions.createPlan({
+      id: planId,
+      runId: run.id,
+      version: 1,
+      productBrief: "Build a Forge dashboard",
+      selectedStack: "tanstack_start",
+      steps: [
+        {
+          id: "step-1",
+          title: "Build dashboard",
+          description: "Implement the approved dashboard",
+          dependsOn: [],
+        },
+      ],
+    });
+    const planKey = randomUUID();
+    const planDecision = await decisions.decidePlan({
+      planId,
+      decision: "approve",
+      actor: "user",
+      expectedVersion: 1,
+      idempotencyKey: planKey,
+    });
+    expect(planDecision.decision).toBe("approve");
+    await expect(
+      decisions.decidePlan({
+        planId,
+        decision: "approve",
+        actor: "user",
+        expectedVersion: 1,
+        idempotencyKey: planKey,
+      }),
+    ).resolves.toEqual(planDecision);
+    await expect(decisions.getLatestPlan(run.id)).resolves.toMatchObject({
+      status: "approved",
+    });
+
+    const approvalId = ApprovalIdSchema.parse(randomUUID());
+    await decisions.createCommandApproval({
+      id: approvalId,
+      runId: run.id,
+      command: {
+        executable: "pnpm",
+        args: ["test"],
+        cwd: "src",
+        envKeys: ["NODE_ENV"],
+        reason: "Run generated tests",
+      },
+    });
+    const approvalKey = randomUUID();
+    const approved = await decisions.decideCommandApproval({
+      approvalId,
+      decision: "approve",
+      actor: "user",
+      idempotencyKey: approvalKey,
+    });
+    expect(approved.status).toBe("approved");
+    await expect(
+      decisions.decideCommandApproval({
+        approvalId,
+        decision: "approve",
+        actor: "user",
+        idempotencyKey: approvalKey,
+      }),
+    ).resolves.toEqual(approved);
+    await expect(
+      decisions.consumeCommandApproval(approvalId),
+    ).resolves.toMatchObject({
+      status: "consumed",
+    });
+    await expect(decisions.consumeCommandApproval(approvalId)).rejects.toThrow(
+      "cannot be consumed",
+    );
   });
 
   it("paginates issues and runs with stable cursors", async () => {
