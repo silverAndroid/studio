@@ -160,12 +160,17 @@ export const createApp = (
     if (!dependencies.controls) return controlsNotConfigured(context);
     const request = PlanDecisionRequestSchema.parse(await context.req.json());
     return context.json(
-      await dependencies.controls.decidePlan(context.req.param("planId"), request),
+      await dependencies.controls.decidePlan(
+        context.req.param("planId"),
+        request,
+      ),
     );
   });
   app.post("/api/approvals/:approvalId/decision", async (context) => {
     if (!dependencies.controls) return controlsNotConfigured(context);
-    const request = CommandApprovalDecisionSchema.parse(await context.req.json());
+    const request = CommandApprovalDecisionSchema.parse(
+      await context.req.json(),
+    );
     return context.json(
       await dependencies.controls.decideCommandApproval(
         context.req.param("approvalId"),

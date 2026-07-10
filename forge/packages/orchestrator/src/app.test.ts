@@ -62,6 +62,68 @@ describe("orchestrator API", () => {
     expect((await api.request("/api/runs/run-1")).status).toBe(200);
   });
 
+  it("validates and delegates mutating REST controls", async () => {
+    const received: unknown[] = [];
+    const controls: OrchestratorApiControls = {
+      async controlRun(_runId, request) {
+        received.push(request);
+        return {
+          run: {
+            id: "00000000-0000-4000-8000-000000000002",
+            issueId: "00000000-0000-4000-8000-000000000003",
+            workspaceId: null,
+            state: "queued",
+            attempt: 1,
+            selectedStack: null,
+            startedAt: null,
+            finishedAt: null,
+            retryAt: null,
+            failureCode: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          },
+          accepted: true,
+        };
+      },
+      async answerPrompt(_promptId, request) {
+        received.push(request);
+        return { accepted: true };
+      },
+      async decidePlan(_planId, request) {
+        received.push(request);
+        return { accepted: true };
+      },
+      async decideCommandApproval(_approvalId, request) {
+        received.push(request);
+        return { accepted: true };
+      },
+    };
+    const api = createApp({ controls });
+    const response = await api.request("/api/runs/run-1/control", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "start",
+        idempotencyKey: "00000000-0000-4000-8000-000000000004",
+      }),
+    });
+    expect(response.status).toBe(200);
+    expect(received).toHaveLength(1);
+    expect(
+      (
+        await api.request("/api/runs/run-1/control", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "invalid" }),
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await createApp().request("/api/runs/run-1/control", { method: "POST" }))
+        .status,
+    ).toBe(503);
+  });
+
   it("replays SSE after Last-Event-ID", async () => {
     const api = createApp({ repository });
     const response = await api.request("/api/runs/run-1/events", {

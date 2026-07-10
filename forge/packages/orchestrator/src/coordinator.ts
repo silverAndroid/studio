@@ -143,7 +143,11 @@ export class RunCoordinator {
         await this.effects.dispatch(dispatch);
         return run;
       } catch (cause) {
-        return this.scheduleRetry(run, this.errorMessage(cause), "DISPATCH_FAILED");
+        return this.scheduleRetry(
+          run,
+          this.errorMessage(cause),
+          "DISPATCH_FAILED",
+        );
       }
     });
   }
@@ -153,31 +157,52 @@ export class RunCoordinator {
     to: RunState,
     reason?: string,
   ): Promise<PersistedOrchestrationRun> {
-    return this.serial(runId, async () => this.move(await this.required(runId), to, reason));
+    return this.serial(runId, async () =>
+      this.move(await this.required(runId), to, reason),
+    );
   }
 
   completeJob(
     runId: RunId,
     jobId: JobId,
-    status: Extract<DispatchedJobStatus, "succeeded" | "failed" | "cancelled" | "lost">,
+    status: Extract<
+      DispatchedJobStatus,
+      "succeeded" | "failed" | "cancelled" | "lost"
+    >,
     reason?: string,
   ): Promise<PersistedOrchestrationRun> {
     return this.serial(runId, async () => {
       const run = await this.required(runId);
       if (!run.dispatch || run.dispatch.jobId !== jobId) return run;
-      if (run.state === "stopping") return this.finishStop(run, reason ?? status);
+      if (run.state === "stopping")
+        return this.finishStop(run, reason ?? status);
       if (status === "succeeded") {
         const next = run.dispatch.nextState;
-        return this.move({ ...run, dispatch: null }, next, reason ?? "Job succeeded");
+        return this.move(
+          { ...run, dispatch: null },
+          next,
+          reason ?? "Job succeeded",
+        );
       }
-      return this.scheduleRetry(run, reason ?? `Job ${status}`, `JOB_${status.toUpperCase()}`);
+      return this.scheduleRetry(
+        run,
+        reason ?? `Job ${status}`,
+        `JOB_${status.toUpperCase()}`,
+      );
     });
   }
 
-  waitForInput(runId: RunId, reason: string): Promise<PersistedOrchestrationRun> {
+  waitForInput(
+    runId: RunId,
+    reason: string,
+  ): Promise<PersistedOrchestrationRun> {
     return this.serial(runId, async () => {
       const run = await this.required(runId);
-      return this.move({ ...run, dispatch: null, waitReason: reason }, "awaiting_input", reason);
+      return this.move(
+        { ...run, dispatch: null, waitReason: reason },
+        "awaiting_input",
+        reason,
+      );
     });
   }
 
@@ -216,7 +241,8 @@ export class RunCoordinator {
       const run = await this.required(runId);
       if (run.state !== "awaiting_plan_approval" || run.planId !== planId)
         throw new Error(`Plan ${planId} is not awaiting approval`);
-      if (decision === "cancel") return this.stopInternal(run, "Plan cancelled");
+      if (decision === "cancel")
+        return this.stopInternal(run, "Plan cancelled");
       const target = decision === "approve" ? "executing" : "planning";
       return this.move(
         { ...run, planId: null, waitReason: null },
@@ -226,30 +252,45 @@ export class RunCoordinator {
     });
   }
 
-  stop(runId: RunId, reason = "Stop requested"): Promise<PersistedOrchestrationRun> {
-    return this.serial(runId, async () => this.stopInternal(await this.required(runId), reason));
+  stop(
+    runId: RunId,
+    reason = "Stop requested",
+  ): Promise<PersistedOrchestrationRun> {
+    return this.serial(runId, async () =>
+      this.stopInternal(await this.required(runId), reason),
+    );
   }
 
   async reconcile(): Promise<PersistedOrchestrationRun[]> {
     const runs = await this.persistence.listNonTerminalRuns();
-    return Promise.all(runs.map((run) => this.serial(run.id, () => this.reconcileRun(run.id))));
+    return Promise.all(
+      runs.map((run) => this.serial(run.id, () => this.reconcileRun(run.id))),
+    );
   }
 
   private async reconcileRun(runId: RunId): Promise<PersistedOrchestrationRun> {
     let run = await this.required(runId);
     if (run.state === "retry_wait") {
-      if (run.retryAt && new Date(run.retryAt).getTime() <= this.now().getTime())
+      if (
+        run.retryAt &&
+        new Date(run.retryAt).getTime() <= this.now().getTime()
+      )
         return this.restartRetry(run);
       return run;
     }
-    if (run.state === "stopping") return this.stopInternal(run, "Recovered stop");
+    if (run.state === "stopping")
+      return this.stopInternal(run, "Recovered stop");
     if (!run.dispatch) return run;
     const status = await this.effects.inspect(run.dispatch);
     if (status === "pending") {
       try {
         await this.effects.dispatch(run.dispatch);
       } catch (cause) {
-        run = await this.scheduleRetry(run, this.errorMessage(cause), "DISPATCH_FAILED");
+        run = await this.scheduleRetry(
+          run,
+          this.errorMessage(cause),
+          "DISPATCH_FAILED",
+        );
       }
       return run;
     }
@@ -263,16 +304,30 @@ export class RunCoordinator {
   ): Promise<PersistedOrchestrationRun> {
     if (!run.dispatch) return run;
     if (status === "succeeded")
-      return this.move({ ...run, dispatch: null }, run.dispatch.nextState, "Recovered completed job");
-    return this.scheduleRetry(run, `Recovered ${status} job`, `JOB_${status.toUpperCase()}`);
+      return this.move(
+        { ...run, dispatch: null },
+        run.dispatch.nextState,
+        "Recovered completed job",
+      );
+    return this.scheduleRetry(
+      run,
+      `Recovered ${status} job`,
+      `JOB_${status.toUpperCase()}`,
+    );
   }
 
   private async stopInternal(
     run: PersistedOrchestrationRun,
     reason: string,
   ): Promise<PersistedOrchestrationRun> {
-    if (run.state === "stopped" || run.state === "succeeded" || run.state === "failed") return run;
-    if (run.state !== "stopping") run = await this.move(run, "stopping", reason);
+    if (
+      run.state === "stopped" ||
+      run.state === "succeeded" ||
+      run.state === "failed"
+    )
+      return run;
+    if (run.state !== "stopping")
+      run = await this.move(run, "stopping", reason);
     if (run.dispatch) {
       try {
         await this.effects.cancel(run.dispatch, reason);
@@ -288,7 +343,13 @@ export class RunCoordinator {
     reason: string,
   ): Promise<PersistedOrchestrationRun> {
     return this.move(
-      { ...run, dispatch: null, retryAt: null, retryFromState: null, waitReason: null },
+      {
+        ...run,
+        dispatch: null,
+        retryAt: null,
+        retryFromState: null,
+        waitReason: null,
+      },
       "stopped",
       reason,
     );
@@ -330,9 +391,17 @@ export class RunCoordinator {
     run: PersistedOrchestrationRun,
   ): Promise<PersistedOrchestrationRun> {
     if (run.state !== "retry_wait" || !run.retryFromState || !run.dispatch)
-      return this.move({ ...run, failureCode: "INVALID_RECOVERY_STATE" }, "failed", "Retry state is incomplete");
+      return this.move(
+        { ...run, failureCode: "INVALID_RECOVERY_STATE" },
+        "failed",
+        "Retry state is incomplete",
+      );
     const target = run.retryFromState;
-    const dispatch = { ...run.dispatch, jobId: this.createId() as JobId, state: target };
+    const dispatch = {
+      ...run.dispatch,
+      jobId: this.createId() as JobId,
+      state: target,
+    };
     run = await this.move(
       {
         ...run,
@@ -349,7 +418,11 @@ export class RunCoordinator {
       await this.effects.dispatch(dispatch);
       return run;
     } catch (cause) {
-      return this.scheduleRetry(run, this.errorMessage(cause), "DISPATCH_FAILED");
+      return this.scheduleRetry(
+        run,
+        this.errorMessage(cause),
+        "DISPATCH_FAILED",
+      );
     }
   }
 
@@ -365,7 +438,9 @@ export class RunCoordinator {
       {
         ...run,
         state: to,
-        ...(isTerminalRunState(to) ? { retryAt: null, retryFromState: null } : {}),
+        ...(isTerminalRunState(to)
+          ? { retryAt: null, retryFromState: null }
+          : {}),
       },
       { from, to, ...(reason ? { reason } : {}) },
     );
@@ -380,7 +455,11 @@ export class RunCoordinator {
       revision: run.revision + 1,
       updatedAt: this.now().toISOString(),
     };
-    const committed = await this.persistence.commitRun(next, run.revision, transition);
+    const committed = await this.persistence.commitRun(
+      next,
+      run.revision,
+      transition,
+    );
     if (!committed) throw new Error(`Concurrent update for run ${run.id}`);
     return committed;
   }

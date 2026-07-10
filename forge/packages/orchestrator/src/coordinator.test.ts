@@ -53,7 +53,13 @@ class MemoryPersistence implements OrchestrationPersistence {
 class MemoryEffects implements OrchestrationEffects {
   readonly dispatched: RunDispatch[] = [];
   readonly cancelled: RunDispatch[] = [];
-  status: "pending" | "running" | "succeeded" | "failed" | "cancelled" | "lost" = "running";
+  status:
+    | "pending"
+    | "running"
+    | "succeeded"
+    | "failed"
+    | "cancelled"
+    | "lost" = "running";
   dispatchError: Error | null = null;
 
   async dispatch(job: RunDispatch) {
@@ -81,7 +87,8 @@ const setup = (maxAttempts = 3) => {
     { maxAttempts, initialDelayMs: 100, maxDelayMs: 1000, multiplier: 2 },
     {
       now: () => now,
-      createId: () => `00000000-0000-4000-8000-${String(sequence++).padStart(12, "0")}`,
+      createId: () =>
+        `00000000-0000-4000-8000-${String(sequence++).padStart(12, "0")}`,
     },
   );
   return {
@@ -104,7 +111,10 @@ describe("RunCoordinator", () => {
     });
     expect(dispatched.state).toBe("preparing");
     expect(effects.dispatched).toHaveLength(1);
-    expect(persistence.transitions[0]).toMatchObject({ from: "queued", to: "preparing" });
+    expect(persistence.transitions[0]).toMatchObject({
+      from: "queued",
+      to: "preparing",
+    });
     const completed = await coordinator.completeJob(
       runId,
       dispatched.dispatch?.jobId as JobId,
@@ -135,9 +145,15 @@ describe("RunCoordinator", () => {
     });
     setNow("2026-01-01T00:00:00.100Z");
     const [retried] = await coordinator.reconcile();
-    expect(retried).toMatchObject({ state: "preparing", attempt: 2, retryAt: null });
+    expect(retried).toMatchObject({
+      state: "preparing",
+      attempt: 2,
+      retryAt: null,
+    });
     expect(effects.dispatched).toHaveLength(2);
-    expect(persistence.run.dispatch?.jobId).not.toBe(dispatched.dispatch?.jobId);
+    expect(persistence.run.dispatch?.jobId).not.toBe(
+      dispatched.dispatch?.jobId,
+    );
   });
 
   it("fails permanently after the configured number of attempts", async () => {
@@ -160,7 +176,9 @@ describe("RunCoordinator", () => {
     await coordinator.transition(runId, "preparing");
     await coordinator.transition(runId, "planning");
     await coordinator.waitForInput(runId, "Choose a stack");
-    expect((await coordinator.resumeAfterInput(runId, "planning")).state).toBe("planning");
+    expect((await coordinator.resumeAfterInput(runId, "planning")).state).toBe(
+      "planning",
+    );
     expect((await coordinator.waitForPlanApproval(runId, planId)).state).toBe(
       "awaiting_plan_approval",
     );
@@ -193,11 +211,12 @@ describe("RunCoordinator", () => {
       payload: {},
     });
     effects.status = "succeeded";
-    const restarted = new RunCoordinator(
-      persistence,
-      effects,
-      { maxAttempts: 3, initialDelayMs: 100, maxDelayMs: 1000, multiplier: 2 },
-    );
+    const restarted = new RunCoordinator(persistence, effects, {
+      maxAttempts: 3,
+      initialDelayMs: 100,
+      maxDelayMs: 1000,
+      multiplier: 2,
+    });
     const recovered = (await restarted.reconcile())[0];
     if (!recovered) throw new Error("Expected a recovered run");
     expect(recovered.state).toBe("planning");
