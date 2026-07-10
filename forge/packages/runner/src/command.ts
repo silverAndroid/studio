@@ -143,7 +143,10 @@ export class CommandExecutor {
     if (this.running.has(commandId))
       throw new Error(`command already running: ${commandId}`);
     const executable = await validateExecutable(request.executable);
-    const policyException = !this.policy.allowExecutable(executable, request.args);
+    const policyException = !this.policy.allowExecutable(
+      executable,
+      request.args,
+    );
     const requestedCwd = safeResolve(this.workspaceRoot, request.cwd);
     const root = await realpath(this.workspaceRoot);
     const cwd = await realpath(requestedCwd);
@@ -185,14 +188,7 @@ export class CommandExecutor {
     try {
       child = spawn(
         "/usr/bin/sandbox-exec",
-        [
-          "-p",
-          profile,
-          "-D",
-          `WORKSPACE=${root}`,
-          executable,
-          ...request.args,
-        ],
+        ["-p", profile, "-D", `WORKSPACE=${root}`, executable, ...request.args],
         {
           cwd,
           env,

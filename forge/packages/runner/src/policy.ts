@@ -73,7 +73,10 @@ export function createCommandPolicy(
         if (executable !== rule.executable) return false;
         if (!allowArguments(args, rule.arguments)) return false;
         const subcommand = args[0];
-        if (rule.subcommands && (!subcommand || !rule.subcommands.includes(subcommand)))
+        if (
+          rule.subcommands &&
+          (!subcommand || !rule.subcommands.includes(subcommand))
+        )
           return false;
         if (!rule.packages) return true;
         const packageArguments = rule.subcommands ? args.slice(1) : args;

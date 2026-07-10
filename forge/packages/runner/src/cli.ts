@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { collectDiagnostics, type DiagnosticCheck } from "./diagnostics.js";
 import { LaunchctlService } from "./service.js";
@@ -29,8 +29,7 @@ export async function runCli(
   }
   const options = parseOptions(optionArgs);
   const service = new LaunchctlService();
-  if (command === "diagnostics")
-    return printDiagnostics(options, output);
+  if (command === "diagnostics") return printDiagnostics(options, output);
   if (command === "foreground") {
     const initial = await printDiagnostics(options, output);
     if (initial !== 0) return initial;
@@ -82,6 +81,8 @@ async function runForeground(
       if (stopping) return;
       stopping = true;
       clearInterval(timer);
+      process.off("SIGINT", stop);
+      process.off("SIGTERM", stop);
       resolve();
     };
     const timer = setInterval(
@@ -170,7 +171,8 @@ async function preparePaths(paths: CliPaths): Promise<void> {
   await Promise.all([
     mkdir(paths.workspaceRoot, { recursive: true, mode: 0o700 }),
     mkdir(paths.chunkRoot, { recursive: true, mode: 0o700 }),
-    mkdir(join(paths.stdoutPath, ".."), { recursive: true, mode: 0o700 }),
+    mkdir(dirname(paths.stdoutPath), { recursive: true, mode: 0o700 }),
+    mkdir(dirname(paths.stderrPath), { recursive: true, mode: 0o700 }),
   ]);
 }
 

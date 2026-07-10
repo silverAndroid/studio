@@ -3,19 +3,20 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { runCli } from "./cli.js";
 import {
   ApprovalStore,
   CommandExecutor,
   commandDigest,
   StreamingRedactor,
 } from "./command.js";
-import { tunnelHttp } from "./preview.js";
 import {
   allowArguments,
   allowPackages,
   createCommandPolicy,
   packageName,
 } from "./policy.js";
+import { tunnelHttp } from "./preview.js";
 import {
   bootstrapKeychain,
   type KeychainStore,
@@ -173,7 +174,9 @@ describe("CommandExecutor", () => {
 describe("command policy", () => {
   it("validates arguments, package specifiers, and exact executables", () => {
     expect(allowArguments(["safe"], { denied: [/^--unsafe$/] })).toBe(true);
-    expect(allowArguments(["--unsafe"], { denied: [/^--unsafe$/] })).toBe(false);
+    expect(allowArguments(["--unsafe"], { denied: [/^--unsafe$/] })).toBe(
+      false,
+    );
     expect(packageName("@scope/tool@1.2.3")).toBe("@scope/tool");
     expect(packageName("https://example.com/tool.tgz")).toBeNull();
     expect(allowPackages(["tool@1"], ["tool"])).toBe(true);
@@ -195,10 +198,7 @@ describe("command policy", () => {
       policy.allowExecutable("/tmp/pnpm", ["add", "@scope/tool@1.2.3"]),
     ).toBe(false);
     expect(
-      policy.allowExecutable("/opt/homebrew/bin/pnpm", [
-        "add",
-        "unapproved",
-      ]),
+      policy.allowExecutable("/opt/homebrew/bin/pnpm", ["add", "unapproved"]),
     ).toBe(false);
   });
 });
@@ -244,6 +244,35 @@ describe("preview tunnel", () => {
     expect(response.body.toString()).toBe("ok");
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
+    );
+  });
+});
+
+describe("runner CLI", () => {
+  it("runs foreground diagnostics with explicit roots", async () => {
+    const root = await mkdtemp(join(tmpdir(), "forge-cli-"));
+    temporary.push(root);
+    const output: string[] = [];
+    const result = await runCli(
+      [
+        "diagnostics",
+        "--workspace-root",
+        join(root, "workspaces"),
+        "--chunk-root",
+        join(root, "chunks"),
+        "--plist",
+        join(root, "runner.plist"),
+        "--stdout",
+        join(root, "logs/stdout"),
+        "--stderr",
+        join(root, "logs/stderr"),
+      ],
+      (value) => output.push(value),
+    );
+    expect(result).toBe(0);
+    expect(output.some((line) => line.includes("\tplatform\t"))).toBe(true);
+    expect(output.some((line) => line.includes("\tworkspaceRoot\t"))).toBe(
+      true,
     );
   });
 });

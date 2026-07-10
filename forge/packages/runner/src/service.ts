@@ -47,6 +47,8 @@ export class LaunchctlService implements ServiceController {
   constructor(private readonly domain = `gui/${process.getuid?.() ?? 0}`) {}
 
   async install(plistPath: string, config: LaunchdConfig): Promise<void> {
+    if (await this.status(plistPath))
+      await runLaunchctl(["bootout", this.domain, plistPath]);
     await mkdir(dirname(plistPath), { recursive: true, mode: 0o700 });
     await writeFile(plistPath, generateLaunchdPlist(config), { mode: 0o600 });
     await runLaunchctl(["bootstrap", this.domain, plistPath]);
@@ -77,12 +79,8 @@ export class LaunchctlService implements ServiceController {
   }
 
   async uninstall(plistPath: string): Promise<void> {
-    const result = await runLaunchctl(
-      ["bootout", this.domain, plistPath],
-      true,
-    );
-    if (result !== 0 && result !== 3)
-      throw new Error(`launchctl bootout exited ${result}`);
+    if (await this.status(plistPath))
+      await runLaunchctl(["bootout", this.domain, plistPath]);
     await rm(plistPath, { force: true });
   }
 }
