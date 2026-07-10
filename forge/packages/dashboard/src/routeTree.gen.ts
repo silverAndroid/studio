@@ -11,6 +11,9 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as HealthRouteImport } from './routes/health'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as EventsRunIdRouteImport } from './routes/events.$runId'
+import { Route as ApiSplatRouteImport } from './routes/api.$'
+import { Route as PreviewPreviewIdSplatRouteImport } from './routes/preview.$previewId.$'
 
 const HealthRoute = HealthRouteImport.update({
   id: '/health',
@@ -22,31 +25,65 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EventsRunIdRoute = EventsRunIdRouteImport.update({
+  id: '/events/$runId',
+  path: '/events/$runId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSplatRoute = ApiSplatRouteImport.update({
+  id: '/api/$',
+  path: '/api/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PreviewPreviewIdSplatRoute = PreviewPreviewIdSplatRouteImport.update({
+  id: '/preview/$previewId/$',
+  path: '/preview/$previewId/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/health': typeof HealthRoute
+  '/api/$': typeof ApiSplatRoute
+  '/events/$runId': typeof EventsRunIdRoute
+  '/preview/$previewId/$': typeof PreviewPreviewIdSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/health': typeof HealthRoute
+  '/api/$': typeof ApiSplatRoute
+  '/events/$runId': typeof EventsRunIdRoute
+  '/preview/$previewId/$': typeof PreviewPreviewIdSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/health': typeof HealthRoute
+  '/api/$': typeof ApiSplatRoute
+  '/events/$runId': typeof EventsRunIdRoute
+  '/preview/$previewId/$': typeof PreviewPreviewIdSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/health'
+  fullPaths:
+    '/' | '/health' | '/api/$' | '/events/$runId' | '/preview/$previewId/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/health'
-  id: '__root__' | '/' | '/health'
+  to: '/' | '/health' | '/api/$' | '/events/$runId' | '/preview/$previewId/$'
+  id:
+    | '__root__'
+    | '/'
+    | '/health'
+    | '/api/$'
+    | '/events/$runId'
+    | '/preview/$previewId/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   HealthRoute: typeof HealthRoute
+  ApiSplatRoute: typeof ApiSplatRoute
+  EventsRunIdRoute: typeof EventsRunIdRoute
+  PreviewPreviewIdSplatRoute: typeof PreviewPreviewIdSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -65,13 +102,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/events/$runId': {
+      id: '/events/$runId'
+      path: '/events/$runId'
+      fullPath: '/events/$runId'
+      preLoaderRoute: typeof EventsRunIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/$': {
+      id: '/api/$'
+      path: '/api/$'
+      fullPath: '/api/$'
+      preLoaderRoute: typeof ApiSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/preview/$previewId/$': {
+      id: '/preview/$previewId/$'
+      path: '/preview/$previewId/$'
+      fullPath: '/preview/$previewId/$'
+      preLoaderRoute: typeof PreviewPreviewIdSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   HealthRoute: HealthRoute,
+  ApiSplatRoute: ApiSplatRoute,
+  EventsRunIdRoute: EventsRunIdRoute,
+  PreviewPreviewIdSplatRoute: PreviewPreviewIdSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { createStart } from '@tanstack/react-start'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+  }
+}
