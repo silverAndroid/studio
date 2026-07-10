@@ -4,10 +4,12 @@ import java.io.File
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.ProjectLayout
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 
 abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectLayout) :
@@ -18,6 +20,10 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
 
   @get:Input @get:Optional abstract val dryRun: Property<Boolean>
 
+  @get:OutputDirectory @get:Optional abstract val outputDirectory: DirectoryProperty
+
+  private lateinit var targetRootDir: File
+
   @TaskAction
   fun generate() {
     val normalizedAppName = normalizeName(appName.get())
@@ -26,16 +32,30 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
         "Missing required -PappName=<app>. App generation requires an app name."
       )
     }
+    if (!normalizedAppName.matches(Regex("[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"))) {
+      throw GradleException(
+        "Invalid app name '$normalizedAppName'. Use letters, numbers, and single hyphens only."
+      )
+    }
 
     val selectedTemplate = AppTemplate.valueOf(normalizeTemplateValue(template.get()))
     val isDryRun = dryRun.getOrElse(false)
 
-    val targetRootDir =
+    val selectedRootDir =
       if (isDryRun) {
-        File("/tmp/app_generator").also { it.mkdirs() }
+        File("/tmp/app_generator")
       } else {
-        layout.projectDirectory.asFile
+        outputDirectory.orNull?.asFile ?: layout.projectDirectory.asFile
       }
+    targetRootDir = selectedRootDir.canonicalFile
+    if (targetRootDir.exists() && !targetRootDir.isDirectory) {
+      throw GradleException("App generator output is not a directory: ${targetRootDir.path}")
+    }
+    if (!targetRootDir.exists() && !targetRootDir.mkdirs()) {
+      throw GradleException(
+        "Could not create app generator output directory: ${targetRootDir.path}"
+      )
+    }
 
     when (selectedTemplate) {
       AppTemplate.MOBILE_SHARED -> generateMobileShared(targetRootDir, normalizedAppName)
@@ -199,13 +219,22 @@ abstract class AppGeneratorTask @Inject constructor(private val layout: ProjectL
         }
 
   private fun writeFile(file: File, content: String) {
-    file.parentFile?.mkdirs()
-    if (file.exists()) {
-      println("Skipping existing file: ${file.path}")
+    val confinedFile = file.canonicalFile
+    if (!confinedFile.toPath().startsWith(targetRootDir.toPath())) {
+      throw GradleException(
+        "Refusing to write outside app generator output directory: ${confinedFile.path}"
+      )
+    }
+    val parentDir = confinedFile.parentFile
+    if (parentDir != null && !parentDir.exists() && !parentDir.mkdirs()) {
+      throw GradleException("Could not create generated file directory: ${parentDir.path}")
+    }
+    if (confinedFile.exists()) {
+      println("Skipping existing file: ${confinedFile.path}")
       return
     }
-    file.writeText(content)
-    println("Created ${file.path}")
+    confinedFile.writeText(content)
+    println("Created ${confinedFile.path}")
   }
 
   private fun androidAppBuildGradle(targetAppName: String): String {
