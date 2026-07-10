@@ -464,6 +464,36 @@ integration("PostgreSQL persistence", () => {
     expect(expired?.status).toBe("expired");
   });
 
+  it("paginates issues and runs with stable cursors", async () => {
+    const newest = await createIssue(repository, "pagination-newest");
+    await sql`UPDATE issues SET updated_at = now() + interval '1 hour' WHERE id = ${newest.id}`;
+    const firstIssues = await repository.listIssues(undefined, 2);
+    expect(firstIssues.items).toHaveLength(2);
+    expect(firstIssues.nextCursor).not.toBeNull();
+    const secondIssues = await repository.listIssues(
+      IssueIdSchema.parse(firstIssues.nextCursor),
+      2,
+    );
+    expect(secondIssues.items.map(({ id }) => id)).not.toContain(
+      firstIssues.items[0]?.id,
+    );
+    await expect(repository.getIssue(newest.id)).resolves.toMatchObject({
+      id: newest.id,
+    });
+
+    const firstRuns = await repository.listRuns(undefined, 1);
+    expect(firstRuns.items).toHaveLength(1);
+    expect(firstRuns.nextCursor).not.toBeNull();
+    const secondRuns = await repository.listRuns(
+      RunIdSchema.parse(firstRuns.nextCursor),
+      1,
+    );
+    expect(secondRuns.items[0]?.id).not.toBe(firstRuns.items[0]?.id);
+    await expect(repository.listIssues(undefined, 0)).rejects.toThrow(
+      "Page limit",
+    );
+  });
+
   it("deduplicates provider operations and external results", async () => {
     const idempotencyKey = randomUUID();
     const first = await repository.beginProviderOperation({

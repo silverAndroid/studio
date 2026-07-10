@@ -88,6 +88,11 @@ export interface StoredIssue extends NewIssue {
   updatedAt: Date;
 }
 
+export interface StoredPage<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
 export interface NewRun {
   id?: RunId;
   issueId: IssueId;
@@ -184,8 +189,14 @@ export interface IdempotentProviderOperation {
 
 export interface ForgeTransaction {
   createIssue(input: NewIssue): Promise<StoredIssue>;
+  getIssue(id: IssueId): Promise<StoredIssue | null>;
+  listIssues(
+    cursor?: IssueId,
+    limit?: number,
+  ): Promise<StoredPage<StoredIssue>>;
   createRun(input: NewRun): Promise<StoredRun>;
   getRun(id: RunId): Promise<StoredRun | null>;
+  listRuns(cursor?: RunId, limit?: number): Promise<StoredPage<StoredRun>>;
   appendEvent(input: AppendEventInput): Promise<EventEnvelope>;
   replayEvents(runId: RunId, afterSequence?: number): Promise<EventEnvelope[]>;
   answerPrompt(input: PromptAnswerInput): Promise<FirstAnswerResult>;
@@ -359,6 +370,23 @@ const mapProviderOperation = (
   updatedAt: row.updated_at,
 });
 
+const validatePageLimit = (limit: number): void => {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+    throw new Error("Page limit must be an integer between 1 and 100");
+};
+
+const page = <T extends { id: string }>(
+  rows: T[],
+  limit: number,
+): StoredPage<T> => {
+  const hasMore = rows.length > limit;
+  const items = rows.slice(0, limit);
+  return {
+    items,
+    nextCursor: hasMore ? (items.at(-1)?.id ?? null) : null,
+  };
+};
+
 class PostgresTransaction implements ForgeTransaction {
   constructor(private readonly sql: QuerySql) {}
 
@@ -393,6 +421,34 @@ class PostgresTransaction implements ForgeTransaction {
     return mapIssue(row);
   }
 
+  async getIssue(id: IssueId): Promise<StoredIssue | null> {
+    const [row] = await this.sql<
+      IssueRow[]
+    >`SELECT * FROM issues WHERE id = ${id}`;
+    return row ? mapIssue(row) : null;
+  }
+
+  async listIssues(
+    cursor?: IssueId,
+    limit = 50,
+  ): Promise<StoredPage<StoredIssue>> {
+    validatePageLimit(limit);
+    const rows = cursor
+      ? await this.sql<IssueRow[]>`
+          SELECT issue.* FROM issues issue
+          JOIN issues boundary ON boundary.id = ${cursor}
+          WHERE (issue.updated_at, issue.id) < (boundary.updated_at, boundary.id)
+          ORDER BY issue.updated_at DESC, issue.id DESC
+          LIMIT ${limit + 1}
+        `
+      : await this.sql<IssueRow[]>`
+          SELECT * FROM issues
+          ORDER BY updated_at DESC, id DESC
+          LIMIT ${limit + 1}
+        `;
+    return page(rows.map(mapIssue), limit);
+  }
+
   async createRun(input: NewRun): Promise<StoredRun> {
     const id = input.id ?? (randomUUID() as RunId);
     const state = input.state ?? "queued";
@@ -420,6 +476,24 @@ class PostgresTransaction implements ForgeTransaction {
   async getRun(id: RunId): Promise<StoredRun | null> {
     const [row] = await this.sql<RunRow[]>`SELECT * FROM runs WHERE id = ${id}`;
     return row ? mapRun(row) : null;
+  }
+
+  async listRuns(cursor?: RunId, limit = 50): Promise<StoredPage<StoredRun>> {
+    validatePageLimit(limit);
+    const rows = cursor
+      ? await this.sql<RunRow[]>`
+          SELECT run.* FROM runs run
+          JOIN runs boundary ON boundary.id = ${cursor}
+          WHERE (run.updated_at, run.id) < (boundary.updated_at, boundary.id)
+          ORDER BY run.updated_at DESC, run.id DESC
+          LIMIT ${limit + 1}
+        `
+      : await this.sql<RunRow[]>`
+          SELECT * FROM runs
+          ORDER BY updated_at DESC, id DESC
+          LIMIT ${limit + 1}
+        `;
+    return page(rows.map(mapRun), limit);
   }
 
   async appendEvent(input: AppendEventInput): Promise<EventEnvelope> {
